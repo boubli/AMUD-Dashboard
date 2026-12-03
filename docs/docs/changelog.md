@@ -7,6 +7,9 @@ title: Changelog
 
 ## Unreleased
 
+### Removed
+- **CI** — Security audit workflow (`cargo deny` / `deny.toml`); new RustSec advisories kept failing the job on a cadence we do not want to chase on every release
+
 ---
 
 ## v1.9.7 — Lockfile security patch

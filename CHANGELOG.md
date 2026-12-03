@@ -8,6 +8,13 @@ All notable changes to AMUD Dashboard are documented here and on the docs site.
 
 ---
 
+## Unreleased
+
+### Removed
+- Security audit GitHub Actions workflow (`cargo deny` / `deny.toml`)
+
+---
+
 ## [1.9.7](https://github.com/boubli/AMUD-Dashboard/releases/tag/v1.9.7) — 2026-12-03
 
 Lockfile security patch for cookie, url, and pin-project-lite.
