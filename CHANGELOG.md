@@ -8,6 +8,17 @@ All notable changes to AMUD Dashboard are documented here and on the docs site.
 
 ---
 
+## [1.9.7](https://github.com/boubli/AMUD-Dashboard/releases/tag/v1.9.7) — 2026-12-03
+
+Lockfile security patch for cookie, url, and pin-project-lite.
+
+### Security
+- `cookie` 0.18.1 → 0.18.3 (RUSTSEC-2026-0594)
+- `url` 2.5.8 → 2.5.9 (RUSTSEC-2026-0592)
+- `pin-project-lite` 0.2.17 → 0.2.19 (yanked crate)
+
+---
+
 ## [1.9.6](https://github.com/boubli/AMUD-Dashboard/releases/tag/v1.9.6) — 2026-12-03
 
 French UI, Catppuccin Frappé, SiteWatcher Custom API preset, and dependency security bumps.

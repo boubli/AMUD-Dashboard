@@ -13,6 +13,10 @@
 
 **[बदलावों की सूची](https://boubli.github.io/AMUD-Dashboard/docs/changelog)** · **[ब्लॉग](https://boubli.github.io/AMUD-Dashboard/blog)** · **[थीम गैलरी](https://boubli.github.io/AMUD-Dashboard/themes)** · **[रोडमैप](https://boubli.github.io/AMUD-Dashboard/docs/roadmap)** · **[दस्तावेज़](https://boubli.github.io/AMUD-Dashboard/)** · **[अक्सर पूछे जाने वाले सवाल](https://boubli.github.io/AMUD-Dashboard/docs/faq)**
 
+### Security patch v1.9.7
+
+- **Security** — `cookie` 0.18.3, `url` 2.5.9, `pin-project-lite` 0.2.19
+
 ### v1.9.6 में नया
 
 - **फ़्रेंच इंटरफ़ेस** — वैकल्पिक, **Settings → Appearance → Interface language** में (अंग्रेज़ी डिफ़ॉल्ट बनी रहती है)
@@ -37,7 +41,7 @@
 
 ### रिलीज़ स्थिति
 
-अनुशंसित: **1.9.6**. विवरण: **[अंग्रेज़ी README](../README.md)** (Release status अनुभाग)।
+अनुशंसित: **1.9.7**. विवरण: **[अंग्रेज़ी README](../README.md)** (Release status अनुभाग)।
 
 ![AMUD Dashboard UI](https://raw.githubusercontent.com/boubli/AMUD-Dashboard/main/docs/static/img/AMUD-Dashboard.png)
 

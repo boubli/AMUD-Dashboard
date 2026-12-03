@@ -13,6 +13,10 @@
 
 **[Список изменений](https://boubli.github.io/AMUD-Dashboard/docs/changelog)** · **[Блог](https://boubli.github.io/AMUD-Dashboard/blog)** · **[Галерея тем](https://boubli.github.io/AMUD-Dashboard/themes)** · **[План разработки](https://boubli.github.io/AMUD-Dashboard/docs/roadmap)** · **[Документация](https://boubli.github.io/AMUD-Dashboard/)** · **[FAQ](https://boubli.github.io/AMUD-Dashboard/docs/faq)**
 
+### Security patch v1.9.7
+
+- **Security** — `cookie` 0.18.3, `url` 2.5.9, `pin-project-lite` 0.2.19
+
 ### Что нового в v1.9.6
 
 - **Французский интерфейс** — по желанию, в **Settings → Appearance → Interface language** (английский остаётся языком по умолчанию)
@@ -37,7 +41,7 @@
 
 ### Статус релизов
 
-Рекомендуется: **1.9.6**. Подробности и отозванные теги: **[английский README](../README.md)** (раздел Release status).
+Рекомендуется: **1.9.7**. Подробности и отозванные теги: **[английский README](../README.md)** (раздел Release status).
 
 ![AMUD Dashboard UI](https://raw.githubusercontent.com/boubli/AMUD-Dashboard/main/docs/static/img/AMUD-Dashboard.png)
 

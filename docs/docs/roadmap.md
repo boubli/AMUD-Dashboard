@@ -13,6 +13,7 @@ Items move between **Now**, **Next**, and **Later** as reality hits. Recently sh
 
 ## Recently shipped (v1.9.x / late v1.8.x)
 
+- **v1.9.7** — Lockfile security patch (`cookie`, `url`, `pin-project-lite`)
 - **v1.9.6** — French UI, Catppuccin Frappé, SiteWatcher Custom API preset, rusqlite/SQLite security bump
 - **v1.9.5** — Nodes polish (strip hide, Settings Agents/Nodes), theme icon styles, Add App CTA, Unraid/Docker/Native upgrade notes
 - **v1.9.4** — Multi-node agents (one server, many hosts; TCP/TLS or VPN; Nodes strip) — [Multi-node docs](./multi-node/overview)

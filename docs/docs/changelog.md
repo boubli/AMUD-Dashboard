@@ -9,6 +9,17 @@ title: Changelog
 
 ---
 
+## v1.9.7 — Lockfile security patch
+
+**2026-12-03** · [Release notes](https://github.com/boubli/AMUD-Dashboard/releases/tag/v1.9.7)
+
+### Security
+- **Lockfile** — `cookie` 0.18.1 → 0.18.3 (clears [RUSTSEC-2026-0594](https://rustsec.org/advisories/RUSTSEC-2026-0594))
+- **Lockfile** — `url` 2.5.8 → 2.5.9 (clears [RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592))
+- **Lockfile** — `pin-project-lite` 0.2.17 → 0.2.19 (replaces a yanked crate)
+
+---
+
 ## v1.9.6 — French UI, Catppuccin Frappé, SiteWatcher
 
 **2026-12-03** · [Release notes](https://github.com/boubli/AMUD-Dashboard/releases/tag/v1.9.6)

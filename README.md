@@ -13,6 +13,10 @@
 
 **[Changelog](https://boubli.github.io/AMUD-Dashboard/docs/changelog)** · **[Blog](https://boubli.github.io/AMUD-Dashboard/blog)** · **[Theme Gallery](https://boubli.github.io/AMUD-Dashboard/themes)** · **[Roadmap](https://boubli.github.io/AMUD-Dashboard/docs/roadmap)** · **[Docs](https://boubli.github.io/AMUD-Dashboard/)** · **[FAQ](https://boubli.github.io/AMUD-Dashboard/docs/faq)**
 
+### What's new in v1.9.7
+
+- **Security** — `cookie` 0.18.3, `url` 2.5.9, and `pin-project-lite` 0.2.19 (clears RUSTSEC-2026-0594 / RUSTSEC-2026-0592)
+
 ### What's new in v1.9.6
 
 - **French interface** — optional, under **Settings → Appearance → Interface language** (English stays the default) ([#18](https://github.com/boubli/AMUD-Dashboard/pull/18), thanks [@Lib-LOCALE](https://github.com/Lib-LOCALE))
@@ -38,11 +42,11 @@ Full history: **[Changelog](https://boubli.github.io/AMUD-Dashboard/docs/changel
 
 Last **5** validated releases (full history: **[Changelog](https://boubli.github.io/AMUD-Dashboard/docs/changelog)**):
 
-- `v1.9.6` (current latest recommended)
+- `v1.9.7` (current latest recommended)
+- `v1.9.6`
 - `v1.9.5`
 - `v1.9.4`
 - `v1.9.3`
-- `v1.9.2`
 
 **Do not use:** `v1.8.6`, `v1.8.5` (layout), `v1.5.5.4`, `v1.5.6.1`, `v1.6.1` (withdrawn or broken).
 
