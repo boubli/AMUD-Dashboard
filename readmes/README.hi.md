@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
   <img src="https://raw.githubusercontent.com/boubli/AMUD-Dashboard/main/docs/static/img/amud-logo-github.png" alt="AMUD Logo" width="300" />
 </div>
 
@@ -13,10 +13,11 @@
 
 **[बदलावों की सूची](https://boubli.github.io/AMUD-Dashboard/docs/changelog)** · **[ब्लॉग](https://boubli.github.io/AMUD-Dashboard/blog)** · **[थीम गैलरी](https://boubli.github.io/AMUD-Dashboard/themes)** · **[रोडमैप](https://boubli.github.io/AMUD-Dashboard/docs/roadmap)** · **[दस्तावेज़](https://boubli.github.io/AMUD-Dashboard/)** · **[अक्सर पूछे जाने वाले सवाल](https://boubli.github.io/AMUD-Dashboard/docs/faq)**
 
-### `main` में नया (अगला रिलीज़)
+### v1.9.6 में नया
 
 - **फ़्रेंच इंटरफ़ेस** — वैकल्पिक, **Settings → Appearance → Interface language** में (अंग्रेज़ी डिफ़ॉल्ट बनी रहती है)
 - **Catppuccin Frappé थीम** — पेस्टल नीला-धूसर और मॉव एक्सेंट, लाइट मोड में Catppuccin Latte
+- **SiteWatcher Custom API प्रीसेट** — `/data?days=1` से Availability और Checks ([#21](https://github.com/boubli/AMUD-Dashboard/issues/21))
 
 दोनों योगदानों के लिए [@Lib-LOCALE](https://github.com/Lib-LOCALE) का धन्यवाद ([#18](https://github.com/boubli/AMUD-Dashboard/pull/18))।
 
@@ -36,7 +37,7 @@
 
 ### रिलीज़ स्थिति
 
-अनुशंसित: **1.9.5**. विवरण: **[अंग्रेज़ी README](../README.md)** (Release status अनुभाग)।
+अनुशंसित: **1.9.6**. विवरण: **[अंग्रेज़ी README](../README.md)** (Release status अनुभाग)।
 
 ![AMUD Dashboard UI](https://raw.githubusercontent.com/boubli/AMUD-Dashboard/main/docs/static/img/AMUD-Dashboard.png)
 

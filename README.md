@@ -13,12 +13,12 @@
 
 **[Changelog](https://boubli.github.io/AMUD-Dashboard/docs/changelog)** · **[Blog](https://boubli.github.io/AMUD-Dashboard/blog)** · **[Theme Gallery](https://boubli.github.io/AMUD-Dashboard/themes)** · **[Roadmap](https://boubli.github.io/AMUD-Dashboard/docs/roadmap)** · **[Docs](https://boubli.github.io/AMUD-Dashboard/)** · **[FAQ](https://boubli.github.io/AMUD-Dashboard/docs/faq)**
 
-### New on `main` (next release)
+### What's new in v1.9.6
 
-- **French interface** — optional, under **Settings → Appearance → Interface language** (English stays the default)
-- **Catppuccin Frappé theme** — pastel blue-gray with mauve accents, and a Catppuccin Latte light mode
-
-Thanks to [@Lib-LOCALE](https://github.com/Lib-LOCALE) for both ([#18](https://github.com/boubli/AMUD-Dashboard/pull/18)).
+- **French interface** — optional, under **Settings → Appearance → Interface language** (English stays the default) ([#18](https://github.com/boubli/AMUD-Dashboard/pull/18), thanks [@Lib-LOCALE](https://github.com/Lib-LOCALE))
+- **Catppuccin Frappé theme** — pastel blue-gray with mauve accents, and a Catppuccin Latte light mode ([#18](https://github.com/boubli/AMUD-Dashboard/pull/18))
+- **SiteWatcher Custom API preset** — Availability and Checks from a public status-page `/data?days=1` feed ([#21](https://github.com/boubli/AMUD-Dashboard/issues/21), thanks [@NikKurkov](https://github.com/NikKurkov))
+- **Security** — `rusqlite` 0.42 / SQLite 3.54.1 and `quinn-udp` 0.5.16
 
 ### What's new in v1.9.5
 
@@ -34,15 +34,15 @@ Thanks to [@Lib-LOCALE](https://github.com/Lib-LOCALE) for both ([#18](https://g
 
 Full history: **[Changelog](https://boubli.github.io/AMUD-Dashboard/docs/changelog)**
 
-### Release status (2026-10-04)
+### Release status (2026-12-03)
 
 Last **5** validated releases (full history: **[Changelog](https://boubli.github.io/AMUD-Dashboard/docs/changelog)**):
 
-- `v1.9.5` (current latest recommended)
+- `v1.9.6` (current latest recommended)
+- `v1.9.5`
 - `v1.9.4`
 - `v1.9.3`
 - `v1.9.2`
-- `v1.9.1`
 
 **Do not use:** `v1.8.6`, `v1.8.5` (layout), `v1.5.5.4`, `v1.5.6.1`, `v1.6.1` (withdrawn or broken).
 

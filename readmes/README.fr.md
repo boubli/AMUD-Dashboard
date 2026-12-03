@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
   <img src="https://raw.githubusercontent.com/boubli/AMUD-Dashboard/main/docs/static/img/amud-logo-github.png" alt="AMUD Logo" width="300" />
 </div>
 
@@ -13,10 +13,11 @@
 
 **[Journal des modifications](https://boubli.github.io/AMUD-Dashboard/docs/changelog)** · **[Blog](https://boubli.github.io/AMUD-Dashboard/blog)** · **[Galerie de thèmes](https://boubli.github.io/AMUD-Dashboard/themes)** · **[Feuille de route](https://boubli.github.io/AMUD-Dashboard/docs/roadmap)** · **[Docs](https://boubli.github.io/AMUD-Dashboard/)** · **[FAQ](https://boubli.github.io/AMUD-Dashboard/docs/faq)**
 
-### Nouveautés sur `main` (prochaine version)
+### Nouveautés de la v1.9.6
 
 - **Interface en français** — en option, dans **Settings → Appearance → Interface language** (l’anglais reste la langue par défaut)
 - **Thème Catppuccin Frappé** — gris-bleu pastel et accents mauves, avec un mode clair Catppuccin Latte
+- **Preset Custom API SiteWatcher** — Availability et Checks depuis `/data?days=1` ([#21](https://github.com/boubli/AMUD-Dashboard/issues/21))
 
 Merci à [@Lib-LOCALE](https://github.com/Lib-LOCALE) pour ces deux contributions ([#18](https://github.com/boubli/AMUD-Dashboard/pull/18)).
 
@@ -36,7 +37,7 @@ Historique complet : **[Changelog](https://boubli.github.io/AMUD-Dashboard/docs/
 
 ### État des versions
 
-Dernière version recommandée : **1.9.5**. Détails et versions à éviter : **[README anglais](../README.md)** (section Release status).
+Dernière version recommandée : **1.9.6**. Détails et versions à éviter : **[README anglais](../README.md)** (section Release status).
 
 ![AMUD Dashboard UI](https://raw.githubusercontent.com/boubli/AMUD-Dashboard/main/docs/static/img/AMUD-Dashboard.png)
 

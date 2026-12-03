@@ -13,10 +13,11 @@
 
 **[Changelog](https://boubli.github.io/AMUD-Dashboard/docs/changelog)** · **[Blog](https://boubli.github.io/AMUD-Dashboard/blog)** · **[Theme-Galerie](https://boubli.github.io/AMUD-Dashboard/themes)** · **[Roadmap](https://boubli.github.io/AMUD-Dashboard/docs/roadmap)** · **[Dokumentation](https://boubli.github.io/AMUD-Dashboard/)** · **[FAQ](https://boubli.github.io/AMUD-Dashboard/docs/faq)**
 
-### Neu auf `main` (nächste Version)
+### Was ist neu in v1.9.6
 
 - **Französische Oberfläche** — optional, unter **Settings → Appearance → Interface language** (Englisch bleibt Standard)
 - **Theme Catppuccin Frappé** — pastelliges Blaugrau mit Mauve-Akzenten, im hellen Modus Catppuccin Latte
+- **SiteWatcher Custom-API-Preset** — Availability und Checks von `/data?days=1` ([#21](https://github.com/boubli/AMUD-Dashboard/issues/21))
 
 Danke an [@Lib-LOCALE](https://github.com/Lib-LOCALE) für beide Beiträge ([#18](https://github.com/boubli/AMUD-Dashboard/pull/18)).
 
@@ -36,7 +37,7 @@ Vollständiger Verlauf: **[Changelog](https://boubli.github.io/AMUD-Dashboard/do
 
 ### Release-Status
 
-Aktuell empfohlen: **1.9.5**. Details und zurückgezogene Tags: **[englisches README](../README.md)** (Abschnitt Release status).
+Aktuell empfohlen: **1.9.6**. Details und zurückgezogene Tags: **[englisches README](../README.md)** (Abschnitt Release status).
 
 ![AMUD Dashboard UI](https://raw.githubusercontent.com/boubli/AMUD-Dashboard/main/docs/static/img/AMUD-Dashboard.png)
 

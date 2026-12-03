@@ -8,6 +8,28 @@ All notable changes to AMUD Dashboard are documented here and on the docs site.
 
 ---
 
+## [1.9.6](https://github.com/boubli/AMUD-Dashboard/releases/tag/v1.9.6) — 2026-12-03
+
+French UI, Catppuccin Frappé, SiteWatcher Custom API preset, and dependency security bumps.
+
+### Added
+- **French interface** — optional, under Settings → Appearance → Interface language ([#18](https://github.com/boubli/AMUD-Dashboard/pull/18), thanks [@Lib-LOCALE](https://github.com/Lib-LOCALE))
+- **Catppuccin Frappé theme** — pastel blue-gray with mauve accents; Catppuccin Latte light mode ([#18](https://github.com/boubli/AMUD-Dashboard/pull/18))
+- **SiteWatcher Custom API preset** — Availability and Checks from a public `/data?days=1` status feed ([#21](https://github.com/boubli/AMUD-Dashboard/issues/21), thanks [@NikKurkov](https://github.com/NikKurkov))
+
+### Changed
+- Custom API template picker in Add/Edit App; custom fields render on the card
+- CI dependency advisories via `cargo deny` on a daily Security audit workflow
+
+### Security
+- `rusqlite` 0.31 → 0.42 (RUSTSEC-2026-0459)
+- `quinn-udp` 0.5.14 → 0.5.16 (RUSTSEC-2026-0538)
+
+### Fixed
+- Docs: garbled install-page characters and broken Unraid troubleshooting anchors
+
+---
+
 ## [1.9.5](https://github.com/boubli/AMUD-Dashboard/releases/tag/v1.9.5) — 2026-10-04
 
 Nodes polish, theme icon styles, and a clearer Add App button.

@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
   <img src="https://raw.githubusercontent.com/boubli/AMUD-Dashboard/main/docs/static/img/amud-logo-github.png" alt="AMUD Logo" width="300" />
 </div>
 
@@ -13,10 +13,11 @@
 
 **[変更履歴](https://boubli.github.io/AMUD-Dashboard/docs/changelog)** · **[ブログ](https://boubli.github.io/AMUD-Dashboard/blog)** · **[テーマギャラリー](https://boubli.github.io/AMUD-Dashboard/themes)** · **[ロードマップ](https://boubli.github.io/AMUD-Dashboard/docs/roadmap)** · **[ドキュメント](https://boubli.github.io/AMUD-Dashboard/)** · **[FAQ](https://boubli.github.io/AMUD-Dashboard/docs/faq)**
 
-### `main` の新機能（次回リリース）
+### v1.9.6 の新機能
 
 - **フランス語インターフェース** — 任意。**Settings → Appearance → Interface language** で切り替え（既定は英語のまま）
 - **Catppuccin Frappé テーマ** — パステル調のブルーグレーにモーブのアクセント。ライトモードは Catppuccin Latte
+- **SiteWatcher Custom API プリセット** — `/data?days=1` から Availability / Checks（[#21](https://github.com/boubli/AMUD-Dashboard/issues/21)）
 
 両方を提供してくれた [@Lib-LOCALE](https://github.com/Lib-LOCALE) に感謝します（[#18](https://github.com/boubli/AMUD-Dashboard/pull/18)）。
 
@@ -36,7 +37,7 @@
 
 ### リリース状況
 
-推奨バージョン: **1.9.5**。詳細は **[英語 README](../README.md)**（Release status）を参照。
+推奨バージョン: **1.9.6**。詳細は **[英語 README](../README.md)**（Release status）を参照。
 
 ![AMUD Dashboard UI](https://raw.githubusercontent.com/boubli/AMUD-Dashboard/main/docs/static/img/AMUD-Dashboard.png)
 

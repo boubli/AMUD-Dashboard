@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
   <img src="https://raw.githubusercontent.com/boubli/AMUD-Dashboard/main/docs/static/img/amud-logo-github.png" alt="AMUD Logo" width="300" />
 </div>
 
@@ -13,10 +13,11 @@
 
 **[更新日志](https://boubli.github.io/AMUD-Dashboard/docs/changelog)** · **[博客](https://boubli.github.io/AMUD-Dashboard/blog)** · **[主题画廊](https://boubli.github.io/AMUD-Dashboard/themes)** · **[路线图](https://boubli.github.io/AMUD-Dashboard/docs/roadmap)** · **[文档](https://boubli.github.io/AMUD-Dashboard/)** · **[常见问题](https://boubli.github.io/AMUD-Dashboard/docs/faq)**
 
-### `main` 分支新增（下一版本）
+### v1.9.6 新特性
 
 - **法语界面** — 可选，在 **Settings → Appearance → Interface language** 中切换（默认仍为英语）
 - **Catppuccin Frappé 主题** — 柔和的蓝灰色搭配淡紫色点缀，浅色模式为 Catppuccin Latte
+- **SiteWatcher Custom API 预设** — 从 `/data?days=1` 读取 Availability 与 Checks（[#21](https://github.com/boubli/AMUD-Dashboard/issues/21)）
 
 感谢 [@Lib-LOCALE](https://github.com/Lib-LOCALE) 贡献了这两项功能（[#18](https://github.com/boubli/AMUD-Dashboard/pull/18)）。
 
@@ -36,7 +37,7 @@
 
 ### 发布状态
 
-当前推荐：**1.9.5**。详情与已撤回版本：见 **[英文 README](../README.md)**（Release status 部分）。
+当前推荐：**1.9.6**。详情与已撤回版本：见 **[英文 README](../README.md)**（Release status 部分）。
 
 ![AMUD Dashboard UI](https://raw.githubusercontent.com/boubli/AMUD-Dashboard/main/docs/static/img/AMUD-Dashboard.png)
 

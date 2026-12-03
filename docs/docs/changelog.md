@@ -7,6 +7,12 @@ title: Changelog
 
 ## Unreleased
 
+---
+
+## v1.9.6 — French UI, Catppuccin Frappé, SiteWatcher
+
+**2026-12-03** · [Release notes](https://github.com/boubli/AMUD-Dashboard/releases/tag/v1.9.6)
+
 ### Added
 - **French interface** — optional, under **Settings → Appearance → Interface language**; English stays the default ([#18](https://github.com/boubli/AMUD-Dashboard/pull/18), thanks [@Lib-LOCALE](https://github.com/Lib-LOCALE))
 - **Catppuccin Frappé theme** — pastel blue-gray with mauve accents, and a Catppuccin Latte light mode ([#18](https://github.com/boubli/AMUD-Dashboard/pull/18))
@@ -14,7 +20,8 @@ title: Changelog
 
 ### Changed
 - **Docs** — [Add a second host (agent only)](./multi-node/connect): Node 1 dashboard → Node 2 agent-only (Docker / Unraid CA / native / Proxmox)
-- **CI** — dependency advisories run in a daily Security audit workflow via `cargo deny` (resolved graph for shipped Linux targets), so a new advisory no longer fails unrelated pushes and pull requests
+- **Custom API** — template picker in Add/Edit App; custom field metrics render on the card
+- **CI** — dependency advisories run in a daily Security audit workflow via `cargo deny` (resolved graph for shipped Linux targets)
 
 ### Security
 - **SQLite** — `rusqlite` 0.31 → 0.42 (bundled SQLite 3.54.1), which clears [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459) in `libsqlite3-sys`

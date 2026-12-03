@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
   <img src="https://raw.githubusercontent.com/boubli/AMUD-Dashboard/main/docs/static/img/amud-logo-github.png" alt="AMUD Logo" width="300" />
 </div>
 
@@ -13,10 +13,11 @@
 
 **[سجل التغييرات](https://boubli.github.io/AMUD-Dashboard/docs/changelog)** · **[المدونة](https://boubli.github.io/AMUD-Dashboard/blog)** · **[معرض السمات](https://boubli.github.io/AMUD-Dashboard/themes)** · **[خارطة الطريق](https://boubli.github.io/AMUD-Dashboard/docs/roadmap)** · **[المستندات](https://boubli.github.io/AMUD-Dashboard/)** · **[الأسئلة الشائعة](https://boubli.github.io/AMUD-Dashboard/docs/faq)**
 
-### الجديد في `main` (الإصدار القادم)
+### الجديد في v1.9.6
 
 - **واجهة باللغة الفرنسية** — اختيارية، من **Settings → Appearance → Interface language** (تبقى الإنجليزية هي اللغة الافتراضية)
 - **سمة Catppuccin Frappé** — رمادي مزرق بألوان باستيل مع لمسات بنفسجية، والوضع الفاتح يستخدم Catppuccin Latte
+- **إعداد SiteWatcher لـ Custom API** — Availability و Checks من `/data?days=1` ([#21](https://github.com/boubli/AMUD-Dashboard/issues/21))
 
 شكرًا لـ [@Lib-LOCALE](https://github.com/Lib-LOCALE) على المساهمتين ([#18](https://github.com/boubli/AMUD-Dashboard/pull/18)).
 
@@ -36,7 +37,7 @@
 
 ### حالة الإصدارات
 
-الإصدار الموصى به: **1.9.5**. التفاصيل والإصدارات المسحوبة: **[README الإنجليزي](../README.md)** (قسم Release status).
+الإصدار الموصى به: **1.9.6**. التفاصيل والإصدارات المسحوبة: **[README الإنجليزي](../README.md)** (قسم Release status).
 
 ![AMUD Dashboard UI](https://raw.githubusercontent.com/boubli/AMUD-Dashboard/main/docs/static/img/AMUD-Dashboard.png)
 

@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
   <img src="https://raw.githubusercontent.com/boubli/AMUD-Dashboard/main/docs/static/img/amud-logo-github.png" alt="AMUD Logo" width="300" />
 </div>
 
@@ -13,10 +13,11 @@
 
 **[Список изменений](https://boubli.github.io/AMUD-Dashboard/docs/changelog)** · **[Блог](https://boubli.github.io/AMUD-Dashboard/blog)** · **[Галерея тем](https://boubli.github.io/AMUD-Dashboard/themes)** · **[План разработки](https://boubli.github.io/AMUD-Dashboard/docs/roadmap)** · **[Документация](https://boubli.github.io/AMUD-Dashboard/)** · **[FAQ](https://boubli.github.io/AMUD-Dashboard/docs/faq)**
 
-### Новое в `main` (следующий релиз)
+### Что нового в v1.9.6
 
 - **Французский интерфейс** — по желанию, в **Settings → Appearance → Interface language** (английский остаётся языком по умолчанию)
 - **Тема Catppuccin Frappé** — пастельный серо-голубой с лиловыми акцентами, светлый режим — Catppuccin Latte
+- **Пресет Custom API SiteWatcher** — Availability и Checks из `/data?days=1` ([#21](https://github.com/boubli/AMUD-Dashboard/issues/21))
 
 Спасибо [@Lib-LOCALE](https://github.com/Lib-LOCALE) за оба вклада ([#18](https://github.com/boubli/AMUD-Dashboard/pull/18)).
 
@@ -36,7 +37,7 @@
 
 ### Статус релизов
 
-Рекомендуется: **1.9.5**. Подробности и отозванные теги: **[английский README](../README.md)** (раздел Release status).
+Рекомендуется: **1.9.6**. Подробности и отозванные теги: **[английский README](../README.md)** (раздел Release status).
 
 ![AMUD Dashboard UI](https://raw.githubusercontent.com/boubli/AMUD-Dashboard/main/docs/static/img/AMUD-Dashboard.png)
 
