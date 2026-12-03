@@ -10,6 +10,7 @@ title: Changelog
 ### Added
 - **French interface** — optional, under **Settings → Appearance → Interface language**; English stays the default ([#18](https://github.com/boubli/AMUD-Dashboard/pull/18), thanks [@Lib-LOCALE](https://github.com/Lib-LOCALE))
 - **Catppuccin Frappé theme** — pastel blue-gray with mauve accents, and a Catppuccin Latte light mode ([#18](https://github.com/boubli/AMUD-Dashboard/pull/18))
+- **SiteWatcher Custom API preset** — Availability (`totals.success_percent`) and Checks (`totals.sample_count`) from a public status page `/data?days=1` feed ([#21](https://github.com/boubli/AMUD-Dashboard/issues/21), thanks [@NikKurkov](https://github.com/NikKurkov))
 
 ### Changed
 - **Docs** — [Add a second host (agent only)](./multi-node/connect): Node 1 dashboard → Node 2 agent-only (Docker / Unraid CA / native / Proxmox)

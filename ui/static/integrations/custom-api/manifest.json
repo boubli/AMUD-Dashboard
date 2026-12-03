@@ -19,6 +19,16 @@
         { "label": "Field 1", "path": "data.value1" },
         { "label": "Field 2", "path": "data.value2" }
       ]
+    },
+    {
+      "id": "sitewatcher",
+      "name": "SiteWatcher",
+      "url": "/data?days=1",
+      "method": "GET",
+      "fields": [
+        { "label": "Availability", "path": "totals.success_percent" },
+        { "label": "Checks", "path": "totals.sample_count" }
+      ]
     }
   ]
 }

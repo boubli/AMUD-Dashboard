@@ -89,7 +89,7 @@ pub async fn fetch_custom_api(client: &Client, base_url: &str, creds_raw: &str) 
     metrics.insert("tier2".into(), json!(true));
     for (label, path) in cfg.fields.iter().take(6) {
         let val = json_path(&body, path)
-            .map(value_to_string)
+            .map(|v| value_to_display(v, path))
             .unwrap_or_else(|| "—".to_string());
         let key = label.to_lowercase().replace(' ', "_");
         metrics.insert(key, json!(val));
@@ -98,6 +98,16 @@ pub async fn fetch_custom_api(client: &Client, base_url: &str, creds_raw: &str) 
         metrics.insert("status".into(), json!("ok"));
     }
     Some(Value::Object(metrics))
+}
+
+fn value_to_display(v: &Value, path: &str) -> String {
+    let leaf = path.rsplit('.').next().unwrap_or(path);
+    if leaf.ends_with("percent") || leaf.ends_with("_pct") || leaf == "pct" {
+        if let Some(n) = v.as_f64() {
+            return format!("{n:.1}%");
+        }
+    }
+    value_to_string(v)
 }
 
 fn value_to_string(v: &Value) -> String {
@@ -122,5 +132,17 @@ mod tests {
         .unwrap();
         assert_eq!(cfg.url, "http://svc.local/api/status");
         assert_eq!(cfg.fields.get("Online").unwrap(), "online");
+    }
+
+    #[test]
+    fn percent_paths_round_to_one_decimal() {
+        assert_eq!(
+            value_to_display(&json!(99.44664031620553), "totals.success_percent"),
+            "99.4%"
+        );
+        assert_eq!(
+            value_to_display(&json!(1265), "totals.sample_count"),
+            "1265"
+        );
     }
 }

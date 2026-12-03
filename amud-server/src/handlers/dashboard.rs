@@ -979,7 +979,18 @@ fn build_filled_integration_widget(show_cpu_ram: bool) -> String {
                             <div class="metric-block" x-show="metricVisible('status')"><span class="metric-value" x-text="integrationData.status ?? '—'"></span><span class="metric-label">Status</span></div>
                         </div>
                     </template>
-                    <template x-if="integrationData.tier2">
+                    <template x-if="integrationData.type === 'custom_api'">
+                        <div class="integration-metrics-grid" data-lxc-metrics>
+                            {cpu_ram}
+                            <template x-for="key in Object.keys(integrationData).filter(k => k !== 'type' && k !== 'tier2')" :key="key">
+                                <div class="metric-block" x-show="integrationData[key] !== undefined && integrationData[key] !== null && integrationData[key] !== '—'">
+                                    <span class="metric-value" x-text="integrationData[key]"></span>
+                                    <span class="metric-label" x-text="key.replace(/_/g, ' ')"></span>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+                    <template x-if="integrationData.tier2 && integrationData.type !== 'custom_api'">
                         <div class="integration-metrics-grid" data-lxc-metrics>
                             {cpu_ram}
                             <div class="metric-block" x-show="metricVisible('status')"><span class="metric-value" x-text="integrationData.status ?? '—'"></span><span class="metric-label">Status</span></div>

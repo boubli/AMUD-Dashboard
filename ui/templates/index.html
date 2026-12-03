@@ -383,6 +383,18 @@
                     </div>
                 </div>
 
+                <div class="form-group" x-show="newApp.integration_type === 'custom_api'">
+                    <label for="add-app-custom-api-preset">Custom API preset</label>
+                    <select id="add-app-custom-api-preset" class="form-control" data-custom-api-preset
+                        @change="if ($event.target.value) { amudApplyCustomApiPreset(newApp, $event.target.value); $event.target.selectedIndex = 0; }">
+                        <option value="">Preset…</option>
+                    </select>
+                    <p class="form-help">
+                        Set the app URL to your public status-page base (for SiteWatcher: <code>https://host/status-page</code>).
+                        Presets fill the mapping below — SiteWatcher uses <code>/data?days=1</code> and needs no token.
+                    </p>
+                </div>
+
                 <div class="form-group" x-show="newApp.integration_type !== ''">
                     <label for="add-app-api-key">
                         <span x-show="newApp.integration_type === 'adguard'">Basic auth credential</span>
@@ -390,6 +402,7 @@
                         <span x-show="newApp.integration_type === 'uptime_kuma'">Status page slug or API key</span>
                         <span x-show="newApp.integration_type === 'cloudflare_tunnel'">Cloudflare credentials</span>
                         <span x-show="newApp.integration_type === 'peanut'">API token (optional)</span>
+                        <span x-show="newApp.integration_type === 'custom_api'">Custom API mapping</span>
                         <span x-show="newApp.integration_type === 'qbittorrent' || newApp.integration_type === 'nzbget' || newApp.integration_type === 'fritz' || newApp.integration_type === 'unifi' || newApp.integration_type === 'nextcloud' || newApp.integration_type === 'navidrome' || newApp.integration_type === 'photoprism'">Web UI credentials</span>
                         <span x-show="newApp.integration_type === 'opnsense'">API key and secret</span>
                         <span x-show="newApp.integration_type === 'deluge'">Deluge Web UI password</span>
@@ -397,10 +410,13 @@
                         <span x-show="newApp.integration_type === 'vaultwarden'">Admin token</span>
                         <span x-show="newApp.integration_type === 'transmission'">RPC credentials (optional)</span>
                         <span x-show="newApp.integration_type === 'audiobookshelf'">API token</span>
-                        <span x-show="!['adguard','pihole','uptime_kuma','cloudflare_tunnel','peanut','qbittorrent','nzbget','transmission','audiobookshelf','fritz','unifi','nextcloud','navidrome','photoprism','opnsense','deluge','netdata','glances','vaultwarden'].includes(newApp.integration_type)">API key / token</span>
+                        <span x-show="!['adguard','pihole','uptime_kuma','cloudflare_tunnel','peanut','custom_api','qbittorrent','nzbget','transmission','audiobookshelf','fritz','unifi','nextcloud','navidrome','photoprism','opnsense','deluge','netdata','glances','vaultwarden'].includes(newApp.integration_type)">API key / token</span>
                     </label>
                     <input type="text" id="add-app-api-key" name="api_key" class="form-control" x-model="newApp.api_key"
-                        :placeholder="newApp.integration_type === 'adguard' ? 'Base64 username:password' : (newApp.integration_type === 'pihole' ? 'Pi-hole API token (Settings → API)' : (newApp.integration_type === 'uptime_kuma' ? 'my-status-page-slug' : (newApp.integration_type === 'cloudflare_tunnel' ? 'account_id|tunnel_id|api_token' : (newApp.integration_type === 'peanut' ? 'Leave empty if no auth' : (newApp.integration_type === 'qbittorrent' || newApp.integration_type === 'nzbget' || newApp.integration_type === 'fritz' ? 'admin|yourpassword' : (newApp.integration_type === 'transmission' ? 'Leave empty if no RPC auth' : 'From the service settings'))))))">
+                        :placeholder="newApp.integration_type === 'custom_api' ? '{\"url\":\"/data?days=1\",\"method\":\"GET\",\"fields\":{\"Availability\":\"totals.success_percent\"}}' : (newApp.integration_type === 'adguard' ? 'Base64 username:password' : (newApp.integration_type === 'pihole' ? 'Pi-hole API token (Settings → API)' : (newApp.integration_type === 'uptime_kuma' ? 'my-status-page-slug' : (newApp.integration_type === 'cloudflare_tunnel' ? 'account_id|tunnel_id|api_token' : (newApp.integration_type === 'peanut' ? 'Leave empty if no auth' : (newApp.integration_type === 'qbittorrent' || newApp.integration_type === 'nzbget' || newApp.integration_type === 'fritz' ? 'admin|yourpassword' : (newApp.integration_type === 'transmission' ? 'Leave empty if no RPC auth' : 'From the service settings')))))))">
+                    <p class="form-help" x-show="newApp.integration_type === 'custom_api'">
+                        JSON config with <code>url</code>, optional <code>method</code>, and <code>fields</code> (label → JSON path). Relative URLs join the app URL. No token for public SiteWatcher status pages.
+                    </p>
                     <p class="form-help" x-show="newApp.integration_type === 'adguard'">
                         AdGuard Home does <strong>not</strong> use an API key. Encode your AdGuard UI login as Base64 <code>username:password</code>
                         (Linux/macOS: <code>echo -n 'admin:yourpass' | base64</code>).
@@ -681,6 +697,17 @@
                     </div>
                 </div>
 
+                <div class="form-group" x-show="editApp.integration_type === 'custom_api'">
+                    <label for="edit-app-custom-api-preset">Custom API preset</label>
+                    <select id="edit-app-custom-api-preset" class="form-control" data-custom-api-preset
+                        @change="if ($event.target.value) { amudApplyCustomApiPreset(editApp, $event.target.value); $event.target.selectedIndex = 0; }">
+                        <option value="">Preset…</option>
+                    </select>
+                    <p class="form-help">
+                        App URL is the public status-page base. SiteWatcher mapping is <code>/data?days=1</code> with Availability and Checks — no token.
+                    </p>
+                </div>
+
                 <div class="form-group" x-show="editApp.integration_type !== ''">
                     <label for="edit-app-api-key">
                         <span x-show="editApp.integration_type === 'adguard'">Basic auth credential</span>
@@ -688,6 +715,7 @@
                         <span x-show="editApp.integration_type === 'uptime_kuma'">Status page slug or API key</span>
                         <span x-show="editApp.integration_type === 'cloudflare_tunnel'">Cloudflare credentials</span>
                         <span x-show="editApp.integration_type === 'peanut'">API token (optional)</span>
+                        <span x-show="editApp.integration_type === 'custom_api'">Custom API mapping</span>
                         <span x-show="editApp.integration_type === 'qbittorrent' || editApp.integration_type === 'nzbget' || editApp.integration_type === 'fritz' || editApp.integration_type === 'unifi' || editApp.integration_type === 'nextcloud' || editApp.integration_type === 'navidrome' || editApp.integration_type === 'photoprism'">Web UI credentials</span>
                         <span x-show="editApp.integration_type === 'opnsense'">API key and secret</span>
                         <span x-show="editApp.integration_type === 'deluge'">Deluge Web UI password</span>
@@ -695,10 +723,13 @@
                         <span x-show="editApp.integration_type === 'vaultwarden'">Admin token</span>
                         <span x-show="editApp.integration_type === 'transmission'">RPC credentials (optional)</span>
                         <span x-show="editApp.integration_type === 'audiobookshelf'">API token</span>
-                        <span x-show="!['adguard','pihole','uptime_kuma','cloudflare_tunnel','peanut','qbittorrent','nzbget','transmission','audiobookshelf','fritz','unifi','nextcloud','navidrome','photoprism','opnsense','deluge','netdata','glances','vaultwarden'].includes(editApp.integration_type)">API key / token</span>
+                        <span x-show="!['adguard','pihole','uptime_kuma','cloudflare_tunnel','peanut','custom_api','qbittorrent','nzbget','transmission','audiobookshelf','fritz','unifi','nextcloud','navidrome','photoprism','opnsense','deluge','netdata','glances','vaultwarden'].includes(editApp.integration_type)">API key / token</span>
                     </label>
                     <input type="text" id="edit-app-api-key" name="api_key" class="form-control" x-model="editApp.api_key"
-                        :placeholder="editApp.integration_type === 'adguard' ? 'Base64 username:password' : (editApp.integration_type === 'pihole' ? 'Leave blank to keep unchanged' : 'Leave blank to keep unchanged')">
+                        :placeholder="editApp.integration_type === 'custom_api' ? 'JSON mapping or leave blank to keep unchanged' : (editApp.integration_type === 'adguard' ? 'Base64 username:password' : (editApp.integration_type === 'pihole' ? 'Leave blank to keep unchanged' : 'Leave blank to keep unchanged'))">
+                    <p class="form-help" x-show="editApp.integration_type === 'custom_api'">
+                        JSON with <code>url</code>, optional <code>method</code>, and <code>fields</code>. Leave blank to keep the saved mapping.
+                    </p>
                     <p class="form-help" x-show="editApp.integration_type === 'adguard'">
                         AdGuard Home does <strong>not</strong> use an API key. Encode your AdGuard UI login as Base64 <code>username:password</code>
                         (Linux/macOS: <code>echo -n 'admin:yourpass' | base64</code>).
@@ -927,6 +958,9 @@
                 if (app === document.body._x_dataStack?.[0]?.newApp) {
                     document.body._x_dataStack[0].appIconUrl = integrationId;
                 }
+            }
+            if (integrationId === 'custom_api' && typeof window.amudEnsureCustomApiTemplates === 'function') {
+                window.amudEnsureCustomApiTemplates();
             }
             amudApplyIntegrationSpan(app);
         }
@@ -1318,6 +1352,7 @@
             }
         })();
     </script>
+    <script src="/static/integration-wizard.js?v={{app_version}}"></script>
     <script src="/static/integration-picker.js"></script>
     <script src="/static/logo-picker.js"></script>
     <script nonce="{{csp_nonce}}">
