@@ -7,6 +7,15 @@ title: Changelog
 
 ## Unreleased
 
+---
+
+## v1.9.8 — serde_json lockfile security patch
+
+**2026-12-12** · [Release notes](https://github.com/boubli/AMUD-Dashboard/releases/tag/v1.9.8)
+
+### Security
+- **Lockfile** — `serde_json` 1.0.150 → 1.0.157 (clears [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649), [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650), and [RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659))
+
 ### Removed
 - **CI** — Security audit workflow (`cargo deny` / `deny.toml`); new RustSec advisories kept failing the job on a cadence we do not want to chase on every release
 

@@ -8,7 +8,12 @@ All notable changes to AMUD Dashboard are documented here and on the docs site.
 
 ---
 
-## Unreleased
+## [1.9.8](https://github.com/boubli/AMUD-Dashboard/releases/tag/v1.9.8) — 2026-12-12
+
+Lockfile security patch for serde_json; drop the dedicated Security audit workflow.
+
+### Security
+- `serde_json` 1.0.150 → 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659)
 
 ### Removed
 - Security audit GitHub Actions workflow (`cargo deny` / `deny.toml`)

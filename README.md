@@ -13,6 +13,11 @@
 
 **[Changelog](https://boubli.github.io/AMUD-Dashboard/docs/changelog)** · **[Blog](https://boubli.github.io/AMUD-Dashboard/blog)** · **[Theme Gallery](https://boubli.github.io/AMUD-Dashboard/themes)** · **[Roadmap](https://boubli.github.io/AMUD-Dashboard/docs/roadmap)** · **[Docs](https://boubli.github.io/AMUD-Dashboard/)** · **[FAQ](https://boubli.github.io/AMUD-Dashboard/docs/faq)**
 
+### What's new in v1.9.8
+
+- **Security** — `serde_json` 1.0.157 (clears RUSTSEC-2026-0649 / 0650 / 0659)
+- **CI** — removed the dedicated Security audit workflow
+
 ### What's new in v1.9.7
 
 - **Security** — `cookie` 0.18.3, `url` 2.5.9, and `pin-project-lite` 0.2.19 (clears RUSTSEC-2026-0594 / RUSTSEC-2026-0592)
@@ -38,15 +43,15 @@
 
 Full history: **[Changelog](https://boubli.github.io/AMUD-Dashboard/docs/changelog)**
 
-### Release status (2026-12-03)
+### Release status (2026-12-12)
 
 Last **5** validated releases (full history: **[Changelog](https://boubli.github.io/AMUD-Dashboard/docs/changelog)**):
 
-- `v1.9.7` (current latest recommended)
+- `v1.9.8` (current latest recommended)
+- `v1.9.7`
 - `v1.9.6`
 - `v1.9.5`
 - `v1.9.4`
-- `v1.9.3`
 
 **Do not use:** `v1.8.6`, `v1.8.5` (layout), `v1.5.5.4`, `v1.5.6.1`, `v1.6.1` (withdrawn or broken).
 
