@@ -1,25 +1,96 @@
-use crate::auth::{agent_challenge_nonce, parse_agent_auth_proof, verify_agent_auth};
+use crate::auth::{agent_challenge_nonce, check_agent_auth, AgentAuth};
 use crate::db::{load_active_webhooks_for_event, with_db};
 use crate::models::{
     ActionResult, ActionResultMsg, AgentCommandHandle, AgentTelemetry, AppState, NodeMeta,
     PveTestResult,
 };
 use crate::webhooks::{check_container_alerts, send_webhook_notification};
+use amud_protocol::{AUTH_TIMEOUT_SECS, MAX_LINE_BYTES, MAX_PREAUTH_LINE_BYTES};
 use serde::Deserialize;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 #[cfg(unix)]
 use std::path::Path as FilePath;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt};
+use std::time::{Duration, Instant};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener as TokioTcpListener;
 #[cfg(unix)]
 use tokio::net::UnixListener as TokioUnixListener;
 
 const NODE_STALE_SECS: u64 = 300;
 const MAX_AGENT_TCP_CONNECTIONS: usize = 64;
+/// Local agents connect once each; this only has to stop a local process from
+/// opening sockets without limit.
+#[cfg(unix)]
+const MAX_AGENT_UDS_CONNECTIONS: usize = 32;
+/// Lines waiting to be written to one agent. Commands are small and rare, so a
+/// full queue means the agent has stopped reading.
+const AGENT_COMMAND_QUEUE: usize = 256;
+/// A write that makes no progress for this long means the peer is gone.
+const AGENT_WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How an agent reached the server.
+#[derive(Clone, Copy)]
+struct Transport {
+    label: &'static str,
+    /// See [`AgentCommandHandle::confidential`].
+    confidential: bool,
+}
+
+fn env_flag(name: &str) -> Option<bool> {
+    match std::env::var(name)
+        .ok()?
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "1" | "true" | "yes" => Some(true),
+        "0" | "false" | "no" => Some(false),
+        _ => None,
+    }
+}
+
+/// Agents from before the mutual handshake prove themselves one way only. They
+/// are still accepted, with a warning, so a dashboard can be upgraded before
+/// its remote agents. Set `AMUD_AGENT_LEGACY_AUTH=0` once every agent is current.
+fn legacy_agent_auth_allowed() -> bool {
+    env_flag("AMUD_AGENT_LEGACY_AUTH").unwrap_or(true)
+}
+
+/// Reads one `\n`-terminated line into `buf`, without the newline. Returns
+/// `Ok(false)` at end of stream and an error as soon as the line would exceed
+/// `max` bytes, so a peer cannot make the server buffer an unbounded line.
+async fn read_capped_line<R>(reader: &mut R, buf: &mut Vec<u8>, max: usize) -> std::io::Result<bool>
+where
+    R: AsyncBufRead + Unpin,
+{
+    buf.clear();
+    loop {
+        let available = reader.fill_buf().await?;
+        if available.is_empty() {
+            return Ok(false);
+        }
+        let newline = available.iter().position(|b| *b == b'\n');
+        let chunk = &available[..newline.unwrap_or(available.len())];
+        if buf.len() + chunk.len() > max {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("line longer than {max} bytes"),
+            ));
+        }
+        buf.extend_from_slice(chunk);
+        let consumed = newline.map(|pos| pos + 1).unwrap_or(available.len());
+        reader.consume(consumed);
+        if newline.is_some() {
+            if buf.last() == Some(&b'\r') {
+                buf.pop();
+            }
+            return Ok(true);
+        }
+    }
+}
 
 fn evict_stale_nodes(state: &AppState, now: u64) {
     let stale: Vec<String> = state
@@ -78,6 +149,29 @@ pub(crate) fn any_agent_session(state: &AppState) -> Option<AgentCommandHandle> 
     sessions.values().next().cloned()
 }
 
+/// Session to use for a Proxmox request: the named node, else a connected node
+/// that reports the `proxmox` capability, else the usual default.
+pub(crate) fn agent_session_for_pve(
+    state: &AppState,
+    node_tag: Option<&str>,
+) -> Option<(String, AgentCommandHandle)> {
+    if let Some(tag) = node_tag.map(str::trim).filter(|t| !t.is_empty()) {
+        return agent_session_for(state, tag).map(|h| (tag.to_string(), h));
+    }
+    let sessions = state.agent_sessions.lock().unwrap();
+    let meta = state.nodes_meta.read().unwrap();
+    let is_pve = |tag: &str| {
+        meta.get(tag)
+            .map(|node| node.capabilities.iter().any(|c| c == "proxmox"))
+            .unwrap_or(false)
+    };
+    let mut tags: Vec<&String> = sessions.keys().collect();
+    // Stable choice: a Proxmox node first, `Local` before other tags.
+    tags.sort_by_key(|tag| (!is_pve(tag), tag.as_str() != "Local", (*tag).clone()));
+    tags.first()
+        .map(|tag| ((*tag).clone(), sessions[*tag].clone()))
+}
+
 pub(crate) fn agent_session_for_or_any(
     state: &AppState,
     node_tag: Option<&str>,
@@ -99,6 +193,16 @@ pub(crate) fn register_agent_session_arc(
     if tag.is_empty() {
         return Err("node_tag is required".into());
     }
+    // The tag ends up in URLs, DOM attributes and database keys, and the other
+    // two fields are shown to admins, so none of them is taken as sent.
+    if !amud_protocol::valid_node_tag(tag) {
+        return Err(
+            "node_tag must be 1-64 characters: letters, digits, '.', '_', '-' or single spaces"
+                .into(),
+        );
+    }
+    let capabilities = amud_protocol::sanitize_capabilities(&capabilities);
+    let platform = amud_protocol::sanitize_platform(&platform);
     {
         let mut sessions = state.agent_sessions.lock().unwrap();
         if let Some(existing) = sessions.get(tag) {
@@ -150,11 +254,14 @@ pub(crate) fn unregister_agent_session_arc(state: &Arc<AppState>, conn_id: u64) 
     sync_agent_connected_flag_with_webhook(state);
 }
 
-pub(crate) fn handle_new_telemetry(state: &Arc<AppState>, mut metrics: AgentTelemetry) {
-    if metrics.node_tag.trim().is_empty() {
-        metrics.node_tag = "Local".to_string();
-    }
-    let node = metrics.node_tag.clone();
+/// Stores one telemetry frame for `node`, the tag the sending session
+/// registered under. The tag inside the frame is ignored: a session may only
+/// ever report for itself, never for another node.
+pub(crate) fn handle_new_telemetry(state: &Arc<AppState>, node: &str, mut metrics: AgentTelemetry) {
+    let node = node.to_string();
+    metrics.node_tag = node.clone();
+    metrics.capabilities = amud_protocol::sanitize_capabilities(&metrics.capabilities);
+    metrics.platform = amud_protocol::sanitize_platform(&metrics.platform);
     let now = crate::auth::now_epoch_secs();
     state
         .node_last_seen
@@ -166,6 +273,8 @@ pub(crate) fn handle_new_telemetry(state: &Arc<AppState>, mut metrics: AgentTele
         let entry = meta.entry(node.clone()).or_default();
         entry.last_seen = now;
         entry.connected = state.agent_sessions.lock().unwrap().contains_key(&node);
+        // Capabilities can change while connected (Docker installed later), so
+        // every frame that carries them replaces the stored set.
         if !metrics.capabilities.is_empty() {
             entry.capabilities = metrics.capabilities.clone();
         }
@@ -319,127 +428,176 @@ fn resolve_uds_path(path: &str) -> Option<String> {
     }
 }
 
-async fn handle_agent_stream<R, W>(reader: R, mut writer: W, state: Arc<AppState>, label: &str)
-where
+/// Serves one agent connection until it closes. Returns only then, so callers
+/// can count live connections around it.
+async fn handle_agent_stream<R, W>(
+    reader: R,
+    mut writer: W,
+    state: Arc<AppState>,
+    transport: Transport,
+) where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
 {
     let conn_id = state.next_agent_conn_id.fetch_add(1, Ordering::SeqCst);
+    let label = transport.label;
 
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(AGENT_COMMAND_QUEUE);
     let nonce = agent_challenge_nonce();
-    let challenge_line = format!("{{\"challenge\":\"{nonce}\"}}\n");
+    let challenge = amud_protocol::ChallengeMessage {
+        challenge: Some(nonce.clone()),
+        v: Some(amud_protocol::AUTH_VERSION_MUTUAL),
+    };
+    let Ok(mut challenge_line) = serde_json::to_string(&challenge) else {
+        return;
+    };
+    challenge_line.push('\n');
 
-    tokio::spawn(async move {
-        if writer.write_all(challenge_line.as_bytes()).await.is_err() {
-            return;
-        }
-        if writer.flush().await.is_err() {
-            return;
-        }
-        while let Some(cmd) = rx.recv().await {
-            if writer.write_all(cmd.as_bytes()).await.is_err() {
-                break;
+    // One task owns the write half. It ends when the channel closes (the read
+    // loop below dropped every sender) or when a write stalls.
+    let writer_task = tokio::spawn(async move {
+        let mut next = Some(challenge_line);
+        while let Some(line) = next.take() {
+            let write = async {
+                writer.write_all(line.as_bytes()).await?;
+                writer.flush().await
+            };
+            match tokio::time::timeout(AGENT_WRITE_TIMEOUT, write).await {
+                Ok(Ok(())) => {}
+                _ => break,
             }
-            if writer.flush().await.is_err() {
-                break;
-            }
+            next = rx.recv().await;
         }
+        let _ = writer.shutdown().await;
     });
 
-    let state_clone = state.clone();
-    let label = label.to_string();
-    let agent_secret = state.agent_secret.clone();
-    let cmd_tx = tx.clone();
-    tokio::spawn(async move {
-        let mut reader = tokio::io::BufReader::new(reader);
-        let mut line = String::new();
-        let mut authenticated = false;
+    let handle = AgentCommandHandle {
+        id: conn_id,
+        tx,
+        confidential: transport.confidential,
+    };
+    let mut reader = tokio::io::BufReader::with_capacity(8 * 1024, reader);
+    let mut raw: Vec<u8> = Vec::with_capacity(1024);
+
+    // The first line must be a valid proof, must be small, and must arrive
+    // promptly. Nothing else is read from a peer that has not authenticated.
+    let first = tokio::time::timeout(
+        Duration::from_secs(AUTH_TIMEOUT_SECS),
+        read_capped_line(&mut reader, &mut raw, MAX_PREAUTH_LINE_BYTES),
+    )
+    .await;
+    let authenticated = match first {
+        Ok(Ok(true)) => {
+            let line = String::from_utf8_lossy(&raw);
+            match check_agent_auth(&state.agent_secret, &nonce, &line) {
+                AgentAuth::Mutual { server_proof } => {
+                    handle.send_json(&amud_protocol::ServerAuthMessage {
+                        server_auth: server_proof,
+                    })
+                }
+                AgentAuth::Legacy if legacy_agent_auth_allowed() => {
+                    println!(
+                        "AMUD-Agent on {label} uses the old one-way handshake. Upgrade that agent; set AMUD_AGENT_LEGACY_AUTH=0 to refuse such agents."
+                    );
+                    true
+                }
+                AgentAuth::Legacy => {
+                    println!(
+                        "AMUD-Agent rejected ({label}): one-way handshake is disabled (AMUD_AGENT_LEGACY_AUTH=0). Upgrade the agent."
+                    );
+                    false
+                }
+                AgentAuth::Rejected => {
+                    println!("AMUD-Agent rejected: invalid IPC authentication ({label}).");
+                    false
+                }
+            }
+        }
+        Ok(Ok(false)) => false,
+        Ok(Err(e)) => {
+            println!("AMUD-Agent rejected ({label}): {e} before authentication.");
+            false
+        }
+        Err(_) => {
+            println!(
+                "AMUD-Agent rejected ({label}): no authentication within {AUTH_TIMEOUT_SECS}s."
+            );
+            false
+        }
+    };
+
+    if authenticated {
         let mut registered_tag: Option<String> = None;
-        let handle = AgentCommandHandle {
-            id: conn_id,
-            tx: cmd_tx.clone(),
-        };
-
-        while let Ok(n) = reader.read_line(&mut line).await {
-            if n == 0 {
-                break;
-            }
-
-            if !authenticated {
-                if let Some(proof) = parse_agent_auth_proof(&line) {
-                    if verify_agent_auth(&agent_secret, &nonce, &proof) {
-                        authenticated = true;
-                        line.clear();
-                        continue;
-                    }
+        loop {
+            match read_capped_line(&mut reader, &mut raw, MAX_LINE_BYTES).await {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(e) => {
+                    println!("AMUD-Agent connection dropped ({label}): {e}.");
+                    break;
                 }
-                println!("AMUD-Agent rejected: invalid IPC authentication ({label}).");
-                break;
             }
-
-            if let Ok(hello) = serde_json::from_str::<amud_protocol::AgentHelloMessage>(&line) {
-                let tag = hello.hello.node_tag.trim().to_string();
-                match register_agent_session_arc(
-                    &state_clone,
-                    &tag,
-                    handle.clone(),
-                    hello.hello.capabilities.clone(),
-                    hello.hello.platform.clone(),
-                ) {
-                    Ok(()) => {
-                        registered_tag = Some(tag.clone());
-                        println!("AMUD-Agent registered node_tag={tag} ({label}).");
-                    }
-                    Err(e) => {
-                        let err = serde_json::json!({ "error": e });
-                        if let Ok(mut serialized) = serde_json::to_vec(&err) {
-                            serialized.push(b'\n');
-                            let _ = handle
-                                .tx
-                                .send(String::from_utf8_lossy(&serialized).into_owned());
-                        }
-                        println!("AMUD-Agent rejected ({label}): {e}");
-                        break;
-                    }
-                }
-                line.clear();
+            let Ok(line) = std::str::from_utf8(&raw) else {
                 continue;
-            }
+            };
 
             if registered_tag.is_none() {
-                if let Ok(metrics) = serde_json::from_str::<AgentTelemetry>(&line) {
+                // Current agents introduce themselves first. Agents from before
+                // the hello message are registered by their first telemetry frame.
+                let intro = if let Ok(hello) =
+                    serde_json::from_str::<amud_protocol::AgentHelloMessage>(line)
+                {
+                    Some((
+                        hello.hello.node_tag,
+                        hello.hello.capabilities,
+                        hello.hello.platform,
+                        false,
+                    ))
+                } else if let Ok(metrics) = serde_json::from_str::<AgentTelemetry>(line) {
                     let tag = if metrics.node_tag.trim().is_empty() {
                         "Local".to_string()
                     } else {
-                        metrics.node_tag.trim().to_string()
+                        metrics.node_tag
                     };
+                    Some((tag, metrics.capabilities, metrics.platform, true))
+                } else {
+                    None
+                };
+                if let Some((tag, capabilities, platform, is_telemetry)) = intro {
+                    let tag = tag.trim().to_string();
                     match register_agent_session_arc(
-                        &state_clone,
+                        &state,
                         &tag,
                         handle.clone(),
-                        metrics.capabilities.clone(),
-                        metrics.platform.clone(),
+                        capabilities,
+                        platform,
                     ) {
                         Ok(()) => {
+                            println!("AMUD-Agent registered node_tag={tag} ({label}).");
                             registered_tag = Some(tag);
                         }
                         Err(e) => {
+                            handle.send_json(&serde_json::json!({ "error": e }));
                             println!("AMUD-Agent rejected ({label}): {e}");
                             break;
                         }
                     }
+                    if !is_telemetry {
+                        continue;
+                    }
                 }
             }
 
-            process_agent_line(&state_clone, &handle.tx, &line, registered_tag.as_deref());
-            line.clear();
+            process_agent_line(&state, &handle, line, registered_tag.as_deref());
         }
-        println!("AMUD-Agent telemetry client disconnected ({label}).");
-        if authenticated {
-            unregister_agent_session_arc(&state_clone, conn_id);
-        }
-    });
+        unregister_agent_session_arc(&state, conn_id);
+    }
+
+    println!("AMUD-Agent telemetry client disconnected ({label}).");
+    // Dropping the last sender lets the writer drain what is queued (for
+    // example the reason for a rejection) and then close the connection.
+    drop(handle);
+    let _ = tokio::time::timeout(Duration::from_secs(5), writer_task).await;
 }
 
 #[cfg(unix)]
@@ -484,48 +642,50 @@ async fn run_uds_listener(path: &str, state: Arc<AppState>) {
         }
     };
 
+    let active = Arc::new(AtomicUsize::new(0));
+    let transport = Transport {
+        label: "UDS",
+        confidential: true,
+    };
+
     loop {
-        if let Ok((stream, _)) = listener.accept().await {
-            println!("AMUD-Agent telemetry client UDS stream accepted.");
-            let (reader, writer) = stream.into_split();
-            handle_agent_stream(reader, writer, state.clone(), "UDS").await;
+        let Ok((stream, _)) = listener.accept().await else {
+            // Accept fails when the process is out of descriptors. Back off
+            // instead of spinning on the error.
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            continue;
+        };
+        if active.load(Ordering::Relaxed) >= MAX_AGENT_UDS_CONNECTIONS {
+            eprintln!("Rejecting agent UDS connection: connection cap reached.");
+            continue;
         }
+        active.fetch_add(1, Ordering::Relaxed);
+        println!("AMUD-Agent telemetry client UDS stream accepted.");
+        let state = state.clone();
+        let active = active.clone();
+        tokio::spawn(async move {
+            let (reader, writer) = stream.into_split();
+            handle_agent_stream(reader, writer, state, transport).await;
+            active.fetch_sub(1, Ordering::Relaxed);
+        });
     }
 }
 
-fn load_tls_acceptor() -> Option<tokio_rustls::TlsAcceptor> {
-    if !agent_tls_enabled() {
-        return None;
-    }
+/// Builds the TLS acceptor from `AMUD_AGENT_TLS_CERT` / `AMUD_AGENT_TLS_KEY`.
+fn load_tls_acceptor() -> Result<tokio_rustls::TlsAcceptor, String> {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let cert_path = match std::env::var("AMUD_AGENT_TLS_CERT") {
-        Ok(p) if !p.trim().is_empty() => p,
-        _ => {
-            eprintln!("AMUD_AGENT_TLS=1 requires AMUD_AGENT_TLS_CERT");
-            return None;
-        }
-    };
-    let key_path = match std::env::var("AMUD_AGENT_TLS_KEY") {
-        Ok(p) if !p.trim().is_empty() => p,
-        _ => {
-            eprintln!("AMUD_AGENT_TLS=1 requires AMUD_AGENT_TLS_KEY");
-            return None;
-        }
-    };
-    let cert_bytes = match std::fs::read(&cert_path) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("Failed to read AMUD_AGENT_TLS_CERT: {e}");
-            return None;
-        }
-    };
-    let key_bytes = match std::fs::read(&key_path) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("Failed to read AMUD_AGENT_TLS_KEY: {e}");
-            return None;
-        }
-    };
+    let cert_path = std::env::var("AMUD_AGENT_TLS_CERT")
+        .ok()
+        .filter(|p| !p.trim().is_empty())
+        .ok_or("AMUD_AGENT_TLS=1 requires AMUD_AGENT_TLS_CERT")?;
+    let key_path = std::env::var("AMUD_AGENT_TLS_KEY")
+        .ok()
+        .filter(|p| !p.trim().is_empty())
+        .ok_or("AMUD_AGENT_TLS=1 requires AMUD_AGENT_TLS_KEY")?;
+    let cert_bytes = std::fs::read(cert_path.trim())
+        .map_err(|e| format!("Failed to read AMUD_AGENT_TLS_CERT: {e}"))?;
+    let key_bytes = std::fs::read(key_path.trim())
+        .map_err(|e| format!("Failed to read AMUD_AGENT_TLS_KEY: {e}"))?;
 
     let mut cert_reader = std::io::Cursor::new(cert_bytes);
     let certs: Vec<rustls::pki_types::CertificateDer<'static>> =
@@ -533,39 +693,84 @@ fn load_tls_acceptor() -> Option<tokio_rustls::TlsAcceptor> {
             .filter_map(|r| r.ok())
             .collect();
     if certs.is_empty() {
-        eprintln!("AMUD_AGENT_TLS_CERT contained no certificates.");
-        return None;
+        return Err("AMUD_AGENT_TLS_CERT contained no certificates.".into());
     }
 
     let mut key_reader = std::io::Cursor::new(key_bytes);
-    let key = match rustls_pemfile::private_key(&mut key_reader) {
-        Ok(Some(k)) => k,
-        Ok(None) => {
-            eprintln!("AMUD_AGENT_TLS_KEY contained no private key.");
-            return None;
-        }
-        Err(e) => {
-            eprintln!("Failed to parse AMUD_AGENT_TLS_KEY: {e}");
-            return None;
-        }
-    };
+    let key = rustls_pemfile::private_key(&mut key_reader)
+        .map_err(|e| format!("Failed to parse AMUD_AGENT_TLS_KEY: {e}"))?
+        .ok_or("AMUD_AGENT_TLS_KEY contained no private key.")?;
 
-    let config = match rustls::ServerConfig::builder()
+    let config = rustls::ServerConfig::builder()
         .with_no_client_auth()
         .with_single_cert(certs, key)
-    {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("TLS server config failed: {e}");
-            return None;
-        }
-    };
-    Some(tokio_rustls::TlsAcceptor::from(Arc::new(config)))
+        .map_err(|e| format!("TLS server config failed: {e}"))?;
+    Ok(tokio_rustls::TlsAcceptor::from(Arc::new(config)))
+}
+
+/// Whether `addr` (`host:port`) can only be reached from this machine.
+fn listen_addr_is_loopback(addr: &str) -> bool {
+    if let Ok(sock) = addr.parse::<std::net::SocketAddr>() {
+        return sock.ip().is_loopback();
+    }
+    addr.rsplit_once(':')
+        .map(|(host, _)| host.eq_ignore_ascii_case("localhost"))
+        .unwrap_or(false)
+}
+
+/// What the TCP listener may do, decided before it binds.
+#[derive(Debug, PartialEq, Eq)]
+enum TcpListenPolicy {
+    Tls,
+    /// Plaintext on a loopback address: nothing leaves the machine.
+    PlainLoopback,
+    /// Plaintext on a reachable address, explicitly accepted by the operator.
+    PlainAccepted,
+    Refuse(&'static str),
+}
+
+fn tcp_listen_policy(addr: &str, tls_requested: bool, plaintext_allowed: bool) -> TcpListenPolicy {
+    if tls_requested {
+        TcpListenPolicy::Tls
+    } else if listen_addr_is_loopback(addr) {
+        TcpListenPolicy::PlainLoopback
+    } else if plaintext_allowed {
+        TcpListenPolicy::PlainAccepted
+    } else {
+        TcpListenPolicy::Refuse(
+            "it would carry agent commands, telemetry and Store secrets unencrypted. Set AMUD_AGENT_TLS=1 with AMUD_AGENT_TLS_CERT and AMUD_AGENT_TLS_KEY, or set AMUD_AGENT_ALLOW_PLAINTEXT=1 if the network path is already encrypted (VPN, WireGuard, Tailscale)",
+        )
+    }
 }
 
 async fn run_tcp_listener(addr: &str, state: Arc<AppState>) {
-    let tls = load_tls_acceptor();
-    let mode = if tls.is_some() { "TCP+TLS" } else { "TCP" };
+    let policy = tcp_listen_policy(
+        addr,
+        agent_tls_enabled(),
+        env_flag("AMUD_AGENT_ALLOW_PLAINTEXT").unwrap_or(false),
+    );
+    let tls = match policy {
+        TcpListenPolicy::Tls => match load_tls_acceptor() {
+            Ok(acceptor) => Some(acceptor),
+            Err(e) => {
+                // Never fall back to plaintext when TLS was asked for.
+                eprintln!("Agent TCP listener on {addr} not started: {e}");
+                return;
+            }
+        },
+        TcpListenPolicy::PlainLoopback => None,
+        TcpListenPolicy::PlainAccepted => {
+            eprintln!(
+                "WARNING: agent TCP listener on {addr} is unencrypted (AMUD_AGENT_ALLOW_PLAINTEXT=1). The Proxmox API token is never sent over it."
+            );
+            None
+        }
+        TcpListenPolicy::Refuse(reason) => {
+            eprintln!("Agent TCP listener on {addr} not started: {reason}.");
+            return;
+        }
+    };
+    let mode: &'static str = if tls.is_some() { "TCP+TLS" } else { "TCP" };
     println!("Starting agent listener via {mode} on {addr}");
     let listener = match TokioTcpListener::bind(addr).await {
         Ok(l) => l,
@@ -575,10 +780,11 @@ async fn run_tcp_listener(addr: &str, state: Arc<AppState>) {
         }
     };
 
-    let active = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let active = Arc::new(AtomicUsize::new(0));
 
     loop {
         let Ok((stream, peer)) = listener.accept().await else {
+            tokio::time::sleep(Duration::from_millis(200)).await;
             continue;
         };
         let current = active.load(Ordering::Relaxed);
@@ -591,31 +797,45 @@ async fn run_tcp_listener(addr: &str, state: Arc<AppState>) {
         let state = state.clone();
         let tls = tls.clone();
         let active = active.clone();
+        let transport = Transport {
+            label: mode,
+            confidential: tls.is_some() || peer.ip().is_loopback(),
+        };
         tokio::spawn(async move {
-            let label = mode.to_string();
             if let Some(acceptor) = tls {
-                match acceptor.accept(stream).await {
-                    Ok(tls_stream) => {
+                // A client that connects and never speaks TLS must not hold a
+                // slot, so the handshake shares the authentication deadline.
+                let handshake = tokio::time::timeout(
+                    Duration::from_secs(AUTH_TIMEOUT_SECS),
+                    acceptor.accept(stream),
+                )
+                .await;
+                match handshake {
+                    Ok(Ok(tls_stream)) => {
                         let (reader, writer) = tokio::io::split(tls_stream);
-                        handle_agent_stream(reader, writer, state, &label).await;
+                        handle_agent_stream(reader, writer, state, transport).await;
                     }
-                    Err(e) => eprintln!("Agent TLS handshake failed: {e}"),
+                    Ok(Err(e)) => eprintln!("Agent TLS handshake failed: {e}"),
+                    Err(_) => eprintln!("Agent TLS handshake from {peer} timed out."),
                 }
             } else {
                 let (reader, writer) = stream.into_split();
-                handle_agent_stream(reader, writer, state, &label).await;
+                handle_agent_stream(reader, writer, state, transport).await;
             }
             active.fetch_sub(1, Ordering::Relaxed);
         });
     }
 }
 
+/// Builds the config frame for one agent. The Proxmox API token is included
+/// only when `send_token` is set; see [`may_receive_pve_token`].
 pub(crate) fn agent_config_payload(
     settings: &std::collections::HashMap<String, String>,
     pve_token_override: Option<&str>,
     activity_mode: &str,
     linked_container_names: &[String],
     node_tag: &str,
+    send_token: bool,
 ) -> serde_json::Value {
     let token = pve_token_override
         .map(str::trim)
@@ -623,6 +843,7 @@ pub(crate) fn agent_config_payload(
         .or_else(|| settings.get("pve_api_token").map(String::as_str))
         .unwrap_or("");
     let configured = !token.is_empty();
+    let token = if send_token { token } else { "" };
     let enable_proxmox = settings
         .get("enable_proxmox")
         .map(|s| s.as_str())
@@ -674,10 +895,30 @@ pub(crate) fn agent_config_payload(
     })
 }
 
+/// The Proxmox API token is a credential for one hypervisor. It is sent only to
+/// an agent that (a) reports the `proxmox` capability, meaning it runs where a
+/// Proxmox API is reachable, and (b) is connected over a link nobody else can
+/// read. Every other agent gets an empty token.
+pub(crate) fn may_receive_pve_token(
+    state: &AppState,
+    node_tag: &str,
+    handle: &AgentCommandHandle,
+) -> bool {
+    handle.confidential
+        && state
+            .nodes_meta
+            .read()
+            .unwrap()
+            .get(node_tag)
+            .map(|node| node.capabilities.iter().any(|c| c == "proxmox"))
+            .unwrap_or(false)
+}
+
 pub(crate) fn agent_config_for_node(
     state: &AppState,
     node_tag: &str,
     pve_token_override: Option<&str>,
+    send_token: bool,
 ) -> serde_json::Value {
     let cache = state.settings_cache.read().unwrap();
     let mode = crate::activity::activity_mode_name(
@@ -697,7 +938,7 @@ pub(crate) fn agent_config_for_node(
         let db = state.db.lock().unwrap();
         crate::db::load_linked_container_names(&db, tag)
     };
-    agent_config_payload(&cache, pve_token_override, mode, &linked, tag)
+    agent_config_payload(&cache, pve_token_override, mode, &linked, tag, send_token)
 }
 
 pub(crate) fn push_agent_config(state: &Arc<AppState>, pve_token_override: Option<&str>) {
@@ -709,19 +950,17 @@ pub(crate) fn push_agent_config(state: &Arc<AppState>, pve_token_override: Optio
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     for (tag, handle) in sessions {
-        let payload = agent_config_for_node(state, &tag, pve_token_override);
-        if let Ok(mut serialized) = serde_json::to_vec(&payload) {
-            serialized.push(b'\n');
-            let _ = handle
-                .tx
-                .send(String::from_utf8_lossy(&serialized).into_owned());
-        }
+        let send_token = may_receive_pve_token(state, &tag, &handle);
+        let payload = agent_config_for_node(state, &tag, pve_token_override, send_token);
+        handle.send_json(&payload);
     }
 }
 
+/// Handles one line from an authenticated agent. `node_tag` is the tag the
+/// session registered under; until it has one, only a config request is served.
 pub(crate) fn process_agent_line(
     state: &Arc<AppState>,
-    tx: &tokio::sync::mpsc::UnboundedSender<String>,
+    handle: &AgentCommandHandle,
     line: &str,
     node_tag: Option<&str>,
 ) {
@@ -732,21 +971,26 @@ pub(crate) fn process_agent_line(
 
     if let Ok(req) = serde_json::from_str::<amud_protocol::ConfigRequest>(line) {
         if req.request == "get_config" {
+            // An agent with its own PVE_API_TOKEN never needs the stored one.
             let env_configured = req.pve_token_configured.unwrap_or(false);
-            let token_override = if env_configured { Some("") } else { None };
             let tag = node_tag.unwrap_or("Local");
-            let mut config_payload = agent_config_for_node(state, tag, token_override);
+            let send_token =
+                !env_configured && node_tag.is_some() && may_receive_pve_token(state, tag, handle);
+            let mut config_payload = agent_config_for_node(state, tag, None, send_token);
             if env_configured {
                 if let Some(config) = config_payload.get_mut("config") {
                     config["pve_api_token_configured"] = serde_json::json!(true);
                 }
             }
-            if let Ok(mut serialized) = serde_json::to_vec(&config_payload) {
-                serialized.push(b'\n');
-                let _ = tx.send(String::from_utf8_lossy(&serialized).into_owned());
-            }
+            handle.send_json(&config_payload);
         }
-    } else if let Ok(msg) = serde_json::from_str::<ActionResultMsg>(line) {
+        return;
+    }
+    let Some(node_tag) = node_tag else {
+        return;
+    };
+
+    if let Ok(msg) = serde_json::from_str::<ActionResultMsg>(line) {
         state.action_results.write().unwrap().insert(
             msg.action_result.request_id,
             ActionResult {
@@ -778,6 +1022,85 @@ pub(crate) fn process_agent_line(
             msg.store_job_result.state.as_deref(),
         );
     } else if let Ok(metrics) = serde_json::from_str::<AgentTelemetry>(line) {
-        handle_new_telemetry(state, metrics);
+        handle_new_telemetry(state, node_tag, metrics);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn capped_line_reader_returns_lines_and_stops_at_the_limit() {
+        let data = b"short\nsecond line\r\n".to_vec();
+        let mut reader = tokio::io::BufReader::with_capacity(4, &data[..]);
+        let mut buf = Vec::new();
+        assert!(read_capped_line(&mut reader, &mut buf, 64).await.unwrap());
+        assert_eq!(buf, b"short");
+        assert!(read_capped_line(&mut reader, &mut buf, 64).await.unwrap());
+        assert_eq!(buf, b"second line");
+        assert!(!read_capped_line(&mut reader, &mut buf, 64).await.unwrap());
+
+        // A line one byte over the cap is refused, even without a newline, and
+        // no more than the cap is ever buffered.
+        let big = vec![b'a'; 4096];
+        let mut reader = tokio::io::BufReader::with_capacity(16, &big[..]);
+        let err = read_capped_line(&mut reader, &mut buf, 100)
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        assert!(buf.len() <= 100);
+
+        let exact = b"abcde\n".to_vec();
+        let mut reader = tokio::io::BufReader::new(&exact[..]);
+        assert!(read_capped_line(&mut reader, &mut buf, 5).await.unwrap());
+        assert_eq!(buf, b"abcde");
+    }
+
+    #[test]
+    fn tcp_listener_refuses_reachable_plaintext_unless_accepted() {
+        assert_eq!(
+            tcp_listen_policy("127.0.0.1:8050", false, false),
+            TcpListenPolicy::PlainLoopback
+        );
+        assert_eq!(
+            tcp_listen_policy("[::1]:8050", false, false),
+            TcpListenPolicy::PlainLoopback
+        );
+        assert_eq!(
+            tcp_listen_policy("localhost:8050", false, false),
+            TcpListenPolicy::PlainLoopback
+        );
+        assert!(matches!(
+            tcp_listen_policy("0.0.0.0:8050", false, false),
+            TcpListenPolicy::Refuse(_)
+        ));
+        assert!(matches!(
+            tcp_listen_policy("192.168.1.10:8050", false, false),
+            TcpListenPolicy::Refuse(_)
+        ));
+        assert_eq!(
+            tcp_listen_policy("0.0.0.0:8050", false, true),
+            TcpListenPolicy::PlainAccepted
+        );
+        assert_eq!(
+            tcp_listen_policy("0.0.0.0:8050", true, false),
+            TcpListenPolicy::Tls
+        );
+    }
+
+    #[test]
+    fn config_payload_withholds_the_pve_token_unless_allowed() {
+        let mut settings = std::collections::HashMap::new();
+        settings.insert("pve_api_token".to_string(), "root@pam!t=secret".to_string());
+        let withheld = agent_config_payload(&settings, None, "active", &[], "node-2", false);
+        assert_eq!(withheld["config"]["pve_api_token"], "");
+        assert_eq!(withheld["config"]["pve_api_token_configured"], true);
+        let sent = agent_config_payload(&settings, None, "active", &[], "pve", true);
+        assert_eq!(sent["config"]["pve_api_token"], "root@pam!t=secret");
+        // An override (a token being tested) follows the same rule.
+        let override_withheld =
+            agent_config_payload(&settings, Some("other"), "active", &[], "node-2", false);
+        assert_eq!(override_withheld["config"]["pve_api_token"], "");
     }
 }

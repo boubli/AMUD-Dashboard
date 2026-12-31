@@ -17,9 +17,19 @@ All notable changes to AMUD Dashboard are documented here and on the docs site.
 - `amud-cli store verify` and `amud-cli store preflight`; the Docker image now includes the Docker CLI and Compose plugin for Store installs
 - Proxmox installer and updater ship the Store catalog and `amud-cli`
 
+### Security
+- Agent IPC uses a mutual handshake: the agent checks that the dashboard knows the shared secret before it sends telemetry or accepts a command
+- Plain TCP to a remote agent is refused unless TLS is enabled or `AMUD_AGENT_ALLOW_PLAINTEXT=1` is set on both sides. Loopback is unchanged. **Breaking:** setups that used `AMUD_AGENT_TCP_LISTEN=0.0.0.0:8050` without TLS must add TLS or that flag
+- The Proxmox API token is sent only over the Unix socket, TLS, or loopback, and only to an agent that reports the `proxmox` capability
+- Login rate limits use the TCP peer address. Forwarded headers are trusted only from `AMUD_TRUSTED_PROXIES`, or from loopback and private ranges when `AMUD_TRUST_PROXY=1`
+- OpenID Connect checks the ID token, nonce, and subject, binds the callback to the browser that started it, and keys accounts by issuer and subject
+- LDAP filters escape the username, and directory users no longer share a session name with a local account
+
 ### Changed
 - A node is offered for Store installs only when its agent finds Docker Compose and a valid catalog
 - Store work directory defaults to `/var/lib/amud/store`
+- Upgrade the dashboard before the agents. Set `AMUD_AGENT_LEGACY_AUTH=0` after every agent is current. `AMUD_AGENT_ALLOW_LEGACY_SERVER=1` lets a new agent talk to an old dashboard during the upgrade
+- Node tags are limited to 64 characters of letters, digits, `.`, `_`, `-`, and single spaces
 
 ---
 

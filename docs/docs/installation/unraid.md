@@ -222,7 +222,7 @@ Unraid forum threads are welcome for visibility, but **open a GitHub Issue** for
 
 Dashboard on Node 1, another Unraid (or any host) as Node 2:
 
-1. On Node 1 (AMUD-Dashboard): set `AMUD_AGENT_TCP_LISTEN=0.0.0.0:8050` and recreate.
+1. On Node 1 (AMUD-Dashboard): set `AMUD_AGENT_TCP_LISTEN=0.0.0.0:8050` with TLS, or with `AMUD_AGENT_ALLOW_PLAINTEXT=1` on a VPN, and recreate.
 2. On Node 2: Apps → install **AMUD-Agent** only (not a second dashboard).
 3. Same **Agent Secret** as Node 1; add `AMUD_SERVER_ADDR=<node1>:8050`, unique `AMUD_NODE_TAG`, optional `AMUD_PLATFORM=unraid`.
 4. Keep **host** network + Docker socket. No shared appdata socket folder with Node 1 is required for remote TCP.

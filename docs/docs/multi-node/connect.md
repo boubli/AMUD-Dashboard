@@ -31,20 +31,37 @@ Full guide also lives under **Settings → Infrastructure → Agents / Nodes** (
 
 ## Step 1 — Prepare Node 1 (dashboard)
 
-On the **dashboard / `amud-server`** process, enable TCP listen (and keep the secret you already use):
+On the **dashboard / `amud-server`** process, enable TCP listen. Plain TCP to another machine is refused unless you use TLS or set `AMUD_AGENT_ALLOW_PLAINTEXT=1`. See [TCP & TLS](./tcp-and-tls) before you copy these values.
+
+TLS (preferred):
 
 ```bash
 AMUD_AGENT_TCP_LISTEN=0.0.0.0:8050
+AMUD_AGENT_TLS=1
+AMUD_AGENT_TLS_CERT=/opt/amud/certs/agent.crt
+AMUD_AGENT_TLS_KEY=/opt/amud/certs/agent.key
 AMUD_AGENT_SECRET=your-long-shared-secret
 ```
+
+Plain TCP, only on a VPN or another path you already encrypt:
+
+```bash
+AMUD_AGENT_TCP_LISTEN=0.0.0.0:8050
+AMUD_AGENT_ALLOW_PLAINTEXT=1
+AMUD_AGENT_SECRET=your-long-shared-secret
+```
+
+The remote agent needs the matching choice: `AMUD_AGENT_TLS=1` and `AMUD_AGENT_TLS_CA`, or `AMUD_AGENT_ALLOW_PLAINTEXT=1`.
 
 | Install on Node 1 | What to do |
 |---|---|
 | **Docker / Compose** | Add the env vars, publish/map port **8050**, recreate the dashboard container |
-| **Unraid CA** | Edit **AMUD-Dashboard** → add `AMUD_AGENT_TCP_LISTEN=0.0.0.0:8050` → Apply |
+| **Unraid CA** | Edit **AMUD-Dashboard** → add the variables above → Apply |
 | **Native / Proxmox** | Put the vars in the server unit/env, `systemctl restart amud-server` |
 
-Firewall / VPN: allow **8050/tcp** from Node 2 only (LAN or Tailscale). Prefer VPN; for TLS see [TCP & TLS](./tcp-and-tls).
+Upgrade the dashboard before the remote agents. A current agent refuses an older dashboard unless `AMUD_AGENT_ALLOW_LEGACY_SERVER=1` is set on the agent.
+
+Firewall / VPN: allow **8050/tcp** from Node 2 only (LAN or Tailscale). Prefer TLS.
 
 ---
 
@@ -64,10 +81,13 @@ services:
       AMUD_SERVER_ADDR: "amud.lan:8050"   # Node 1
       AMUD_NODE_TAG: "node-2"             # unique
       AMUD_AGENT_SECRET: "your-long-shared-secret"
+      AMUD_AGENT_TLS: "1"
+      AMUD_AGENT_TLS_CA: "/certs/agent.crt"
       AMUD_PLATFORM: "docker"             # optional badge
       AMUD_DOCKER: "1"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - /opt/amud/certs:/certs:ro
     restart: unless-stopped
 ```
 
@@ -89,6 +109,7 @@ No shared Unix socket with Node 1 — remote mode uses `AMUD_SERVER_ADDR` only.
 | `AMUD_SERVER_ADDR` | `192.168.1.10:8050` or `amud.lan:8050` |
 | `AMUD_NODE_TAG` | `unraid-2` |
 | `AMUD_PLATFORM` | `unraid` |
+| `AMUD_AGENT_TLS` | `1`, plus `AMUD_AGENT_TLS_CA` (or `AMUD_AGENT_ALLOW_PLAINTEXT=1` on a VPN) |
 
 5. You do **not** need a shared socket folder with Node 1’s appdata. For a remote agent, the socket path is unused; TCP to Node 1 is what matters.
 6. Apply / start the container. Check **Docker → AMUD-Agent → Log** for a successful connect.
@@ -124,6 +145,8 @@ RestartSec=5
 Environment=AMUD_SERVER_ADDR=amud.lan:8050
 Environment=AMUD_NODE_TAG=node-2
 Environment=AMUD_AGENT_SECRET=your-long-shared-secret
+Environment=AMUD_AGENT_TLS=1
+Environment=AMUD_AGENT_TLS_CA=/opt/amud/certs/agent.crt
 Environment=AMUD_PLATFORM=docker
 Environment=AMUD_DOCKER=1
 
@@ -178,15 +201,20 @@ The agent calls `https://localhost:8006` on **that** Proxmox node. See [Platform
 | `AMUD_AGENT_SECRET` | Shared IPC secret |
 | `AMUD_SOCKET_PATH` | Local UDS for the co-located agent on Node 1 |
 | `AMUD_AGENT_TCP_LISTEN` | e.g. `0.0.0.0:8050` so Node 2 can connect |
-| `AMUD_AGENT_TLS` / `CERT` / `KEY` | Optional TLS — [TCP & TLS](./tcp-and-tls) |
+| `AMUD_AGENT_TLS` / `CERT` / `KEY` | TLS for remote agents — [TCP & TLS](./tcp-and-tls) |
+| `AMUD_AGENT_ALLOW_PLAINTEXT` | `1` to allow plain TCP on a path you already encrypt. Required on the server **and** the agent |
+| `AMUD_AGENT_LEGACY_AUTH` | `0` refuses agents that still use the old one-way handshake. Default accepts them |
 
 ### Node 2 — agent only
 
 | Variable | Purpose |
 |---|---|
 | `AMUD_SERVER_ADDR` | `host:port` of Node 1 (**required** for remote mode) |
-| `AMUD_NODE_TAG` | Unique id (**required** with `AMUD_SERVER_ADDR`) |
+| `AMUD_NODE_TAG` | Unique id (**required** with `AMUD_SERVER_ADDR`). Letters, digits, `.`, `_`, `-`, and single spaces; at most 64 characters |
 | `AMUD_AGENT_SECRET` | Must match Node 1 |
+| `AMUD_AGENT_TLS` / `AMUD_AGENT_TLS_CA` | Verify the dashboard certificate |
+| `AMUD_AGENT_ALLOW_PLAINTEXT` | `1` when the server uses plain TCP on a trusted path |
+| `AMUD_AGENT_ALLOW_LEGACY_SERVER` | `1` only while the dashboard is still an older release |
 | `AMUD_PLATFORM` | Cosmetic: `proxmox` / `unraid` / `casaos` / `docker` |
 | `AMUD_DOCKER` | `1` recommended when Docker socket is mounted |
 | `PVE_API_TOKEN` / `PVE_NODE` | Proxmox on that host |

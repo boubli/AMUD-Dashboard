@@ -726,6 +726,11 @@ pub(crate) fn process_login(db: &Connection, username: &str, password: &str) -> 
         role: String::new(),
         must_change_password: false,
     };
+    // Rows created for LDAP and OpenID Connect users carry a random hash that
+    // nobody knows; refusing them here keeps that from ever being relied on.
+    if crate::auth::is_external_username(username) {
+        return fail;
+    }
     let Ok(mut stmt) = db.prepare("SELECT password_hash, role FROM users WHERE username = ?")
     else {
         return fail;

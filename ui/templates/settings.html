@@ -1065,8 +1065,9 @@
                             <div class="agents-transport-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-top:1.5rem;">
                                 <div class="agents-transport-card">
                                     <h4 style="margin:0 0 0.4rem; font-size:0.9rem;">VPN / plain TCP</h4>
-                                    <p style="font-size:0.78rem; color:var(--text-muted); margin:0 0 0.65rem;">Best for Tailscale / WireGuard / trusted LAN. Do not expose port 8050 to the public internet.</p>
+                                    <p style="font-size:0.78rem; color:var(--text-muted); margin:0 0 0.65rem;">Only on Tailscale, WireGuard, or another path you already encrypt. The flag does not encrypt the link. Do not expose port 8050 to the public internet. The same flag is required on each remote agent.</p>
                                     <pre class="agents-snippet" x-ref="snippetServerTcp">AMUD_AGENT_TCP_LISTEN=0.0.0.0:8050
+AMUD_AGENT_ALLOW_PLAINTEXT=1
 AMUD_AGENT_SECRET=your-long-shared-secret</pre>
                                     <button type="button" class="btn btn-secondary" style="font-size:0.75rem; margin-top:0.45rem;" @click="copyAgentSnippet($refs.snippetServerTcp)">Copy server env</button>
                                 </div>
@@ -1089,9 +1090,10 @@ AMUD_AGENT_SECRET=your-long-shared-secret</pre>
 AMUD_NODE_TAG=unraid-1
 AMUD_AGENT_SECRET=same-as-server
 AMUD_PLATFORM=unraid
-# Optional TLS:
-# AMUD_AGENT_TLS=1
-# AMUD_AGENT_TLS_CA=/path/to/ca.pem
+AMUD_AGENT_TLS=1
+AMUD_AGENT_TLS_CA=/path/to/ca.pem
+# Plain TCP on a VPN instead of TLS:
+# AMUD_AGENT_ALLOW_PLAINTEXT=1
 # Mount /var/run/docker.sock for Docker controls
 # PVE_API_TOKEN=user@pam!id=secret  (Proxmox hosts)</pre>
                                 <button type="button" class="btn btn-secondary" style="font-size:0.75rem; margin-top:0.45rem;" @click="copyAgentSnippet($refs.snippetRemoteAgent)">Copy remote agent env</button>

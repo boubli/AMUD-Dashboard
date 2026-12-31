@@ -291,6 +291,6 @@ After upgrading:
 
 ## Additional nodes (remote agents)
 
-Dashboard on Node 1; other Docker hosts run **agent only** (`entrypoint: ["/app/amud-agent"]`) with `AMUD_SERVER_ADDR`, a unique `AMUD_NODE_TAG`, and the same `AMUD_AGENT_SECRET`. Enable `AMUD_AGENT_TCP_LISTEN=0.0.0.0:8050` on the server and publish port 8050.
+Dashboard on Node 1; other Docker hosts run **agent only** (`entrypoint: ["/app/amud-agent"]`) with `AMUD_SERVER_ADDR`, a unique `AMUD_NODE_TAG`, and the same `AMUD_AGENT_SECRET`. Enable `AMUD_AGENT_TCP_LISTEN=0.0.0.0:8050` on the server and publish port 8050. Remote plain TCP is refused: use TLS, or set `AMUD_AGENT_ALLOW_PLAINTEXT=1` on the server and the agent when the path is already a VPN.
 
 Compose example + Unraid/native steps: **[Add a second host (agent only)](/docs/multi-node/connect)**.

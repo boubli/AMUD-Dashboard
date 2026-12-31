@@ -283,6 +283,7 @@ pub async fn run() {
     )
     .unwrap();
     crate::totp::ensure_totp_schema(&conn);
+    crate::handlers::ensure_oidc_schema(&conn);
     crate::store::ensure_store_schema(&conn);
     if let Err(err) = crate::store::reload_catalog(&conn) {
         eprintln!("AMUD Store catalog unavailable: {err}");
@@ -569,7 +570,13 @@ pub async fn run() {
     println!("AMUD Web Server listening online on http://{}", addr);
 
     let listener = TokioTcpListener::bind(&addr).await.unwrap();
-    axum::serve(listener, app).await.unwrap();
+    // Handlers need the peer address to tell clients apart (rate limits, audit log).
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await
+    .unwrap();
 }
 
 pub fn build_app_router(state: Arc<AppState>) -> Router {

@@ -234,9 +234,23 @@
             btn.dataset.nodeTag = tag;
             const capLabel = caps.filter((c) => c !== 'host').join(' · ') || 'host';
             const plat = platform ? ` · ${platform}` : '';
-            btn.innerHTML = `<span class="node-chip-name">${tag}</span>`
-                + `<span class="node-chip-stats">${tel.cpu_usage ?? 0}% CPU · ${tel.ram_usage ?? 0}% RAM</span>`
-                + `<span class="node-chip-caps">${capLabel}${plat}</span>`;
+            // Tag, capabilities and platform come from agents. They are set as
+            // text, never parsed as HTML, so an agent cannot inject markup.
+            const chipPart = (className, text) => {
+                const span = document.createElement('span');
+                span.className = className;
+                span.textContent = text;
+                return span;
+            };
+            const percent = (value) => {
+                const n = Number(value);
+                return Number.isFinite(n) ? Math.round(n) : 0;
+            };
+            btn.append(
+                chipPart('node-chip-name', tag),
+                chipPart('node-chip-stats', `${percent(tel.cpu_usage)}% CPU · ${percent(tel.ram_usage)}% RAM`),
+                chipPart('node-chip-caps', `${capLabel}${plat}`),
+            );
             btn.addEventListener('click', () => {
                 selectedNodeTag = tag;
                 localStorage.setItem('amud_selected_node', tag);

@@ -72,7 +72,11 @@ pub(crate) fn check_api_rate_limit(
     max: usize,
     window_secs: u64,
 ) -> Option<Response> {
-    let key = format!("{}:{}", bucket, client_ip(headers));
+    let key = format!(
+        "{}:{}",
+        bucket,
+        crate::security::rate_limit_client_key(&client_ip(headers))
+    );
     if !enforce_rate_limit(
         &state.api_rate_limits,
         &key,

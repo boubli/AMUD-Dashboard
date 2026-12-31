@@ -55,7 +55,7 @@ Optional badge: `AMUD_PLATFORM=proxmox|unraid|casaos|docker`.
 
 ## Typical path (Node 1 already installed)
 
-1. Enable `AMUD_AGENT_TCP_LISTEN` on Node 1
+1. Enable `AMUD_AGENT_TCP_LISTEN` on Node 1, with TLS or `AMUD_AGENT_ALLOW_PLAINTEXT=1`
 2. On Node 2 install **agent only** (Docker / Unraid CA / native binary) with `AMUD_SERVER_ADDR` + unique `AMUD_NODE_TAG`
 3. Set each app’s **Node tag** in the UI
 

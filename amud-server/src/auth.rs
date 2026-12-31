@@ -85,6 +85,12 @@ pub async fn security_headers(
             .unwrap_or("0")
             == "1"
     };
+    // Decide who the client is once, from the socket, before any handler runs.
+    let peer = req
+        .extensions()
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|info| info.0.ip());
+    crate::security::stamp_client_ip(req.headers_mut(), peer);
     let nonce = generate_csp_nonce();
     req.extensions_mut().insert(CspNonce(nonce.clone()));
     let mut response = next.run(req).await;
@@ -154,11 +160,52 @@ pub(crate) fn verify_agent_auth(secret: &str, nonce: &str, proof: &str) -> bool 
     expected.as_bytes().ct_eq(proof.as_bytes()).into()
 }
 
-pub(crate) fn parse_agent_auth_proof(line: &str) -> Option<String> {
-    serde_json::from_str::<amud_protocol::AgentAuthMessage>(line)
-        .ok()
-        .and_then(|msg| msg.auth)
-        .filter(|proof| !proof.is_empty())
+/// Result of checking the agent's first line against the challenge.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum AgentAuth {
+    /// The agent proved itself with the mutual handshake. `server_proof` must
+    /// be sent back so the agent can check the server in turn.
+    Mutual {
+        server_proof: String,
+    },
+    /// The agent proved itself with the original one-way handshake.
+    Legacy,
+    Rejected,
+}
+
+pub(crate) fn check_agent_auth(secret: &str, server_nonce: &str, line: &str) -> AgentAuth {
+    let Ok(msg) = serde_json::from_str::<amud_protocol::AgentAuthMessage>(line) else {
+        return AgentAuth::Rejected;
+    };
+    let Some(proof) = msg.auth.filter(|p| !p.is_empty()) else {
+        return AgentAuth::Rejected;
+    };
+    if secret.is_empty() || server_nonce.is_empty() {
+        return AgentAuth::Rejected;
+    }
+    if msg.v.unwrap_or(1) >= amud_protocol::AUTH_VERSION_MUTUAL {
+        // A version-2 message is never checked against the old formula, so it
+        // cannot be used to slip a one-way proof past a server that forbids them.
+        let Some(agent_nonce) = msg.nonce.filter(|n| n.len() >= 16 && n.len() <= 128) else {
+            return AgentAuth::Rejected;
+        };
+        let expected = amud_protocol::agent_auth_proof_v2(secret, server_nonce, &agent_nonce);
+        if bool::from(expected.as_bytes().ct_eq(proof.as_bytes())) {
+            return AgentAuth::Mutual {
+                server_proof: amud_protocol::server_auth_proof_v2(
+                    secret,
+                    server_nonce,
+                    &agent_nonce,
+                ),
+            };
+        }
+        return AgentAuth::Rejected;
+    }
+    if verify_agent_auth(secret, server_nonce, &proof) {
+        AgentAuth::Legacy
+    } else {
+        AgentAuth::Rejected
+    }
 }
 
 pub(crate) fn hash_password(password: &str) -> String {
@@ -276,53 +323,112 @@ pub(crate) fn expired_session_cookie() -> String {
     )
 }
 
+/// Which check a failed attempt belongs to. Each stage is counted separately,
+/// so hammering one of them cannot lock a user out of the others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LoginStage {
+    /// Username and password.
+    Password,
+    /// The code asked for after a correct password.
+    SecondFactor,
+    /// Password reset, which is authorised by a code alone.
+    Reset,
+}
+
+impl LoginStage {
+    fn tag(self) -> &'static str {
+        match self {
+            LoginStage::Password => "pw",
+            LoginStage::SecondFactor => "2fa",
+            LoginStage::Reset => "reset",
+        }
+    }
+
+    /// Failures allowed for one account from all clients together.
+    ///
+    /// Passwords get a generous budget: the per-client limit already stops a
+    /// single source, and a low shared limit would let anyone lock an account
+    /// by failing on purpose. Six-digit codes have only a million values, so
+    /// there the shared limit stays as tight as the per-client one.
+    fn account_limit(self) -> usize {
+        match self {
+            LoginStage::Password => 50,
+            LoginStage::SecondFactor | LoginStage::Reset => LOGIN_MAX_PER_CLIENT,
+        }
+    }
+}
+
+/// Failures allowed for one account from one client.
+const LOGIN_MAX_PER_CLIENT: usize = 5;
+const LOGIN_WINDOW: Duration = Duration::from_secs(5 * 60);
+const LOGIN_MAX_KEYS: usize = 4096;
+
+fn login_account_key(stage: LoginStage, username: &str) -> String {
+    format!("u:{}:{}", stage.tag(), username.trim().to_lowercase())
+}
+
+fn login_client_key(stage: LoginStage, username: &str, client: &str) -> String {
+    format!(
+        "c:{}:{}|{}",
+        stage.tag(),
+        crate::security::rate_limit_client_key(client),
+        username.trim().to_lowercase()
+    )
+}
+
+/// Whether an attempt for `username` from `client` (a client address as
+/// returned by [`crate::security::client_ip`]) is currently refused.
 pub(crate) fn login_rate_limited(
     login_attempts: &Mutex<HashMap<String, Vec<Instant>>>,
+    stage: LoginStage,
     username: &str,
+    client: &str,
 ) -> bool {
-    const MAX_ATTEMPTS: usize = 5;
-    const WINDOW: Duration = Duration::from_secs(5 * 60);
-    const MAX_KEYS: usize = 2048;
-
-    let key = username.trim().to_lowercase();
+    let account_key = login_account_key(stage, username);
+    let client_key = login_client_key(stage, username, client);
     let now = Instant::now();
     let mut attempts = login_attempts.lock().unwrap();
     attempts.retain(|_, values| {
-        values.retain(|t| now.duration_since(*t) <= WINDOW);
+        values.retain(|t| now.duration_since(*t) <= LOGIN_WINDOW);
         !values.is_empty()
     });
-    if !attempts.contains_key(&key) && attempts.len() >= MAX_KEYS {
+    if !attempts.contains_key(&client_key) && attempts.len() >= LOGIN_MAX_KEYS {
         return true;
     }
-    attempts
-        .get(&key)
-        .map(|v| v.len() >= MAX_ATTEMPTS)
-        .unwrap_or(false)
+    let count = |key: &str| attempts.get(key).map(Vec::len).unwrap_or(0);
+    count(&client_key) >= LOGIN_MAX_PER_CLIENT || count(&account_key) >= stage.account_limit()
 }
 
 pub(crate) fn record_failed_login(
     login_attempts: &Mutex<HashMap<String, Vec<Instant>>>,
+    stage: LoginStage,
     username: &str,
+    client: &str,
 ) {
-    let key = username.trim().to_lowercase();
-    login_attempts
-        .lock()
-        .unwrap()
-        .entry(key)
-        .or_default()
-        .push(Instant::now());
+    let now = Instant::now();
+    let mut attempts = login_attempts.lock().unwrap();
+    for key in [
+        login_account_key(stage, username),
+        login_client_key(stage, username, client),
+    ] {
+        attempts.entry(key).or_default().push(now);
+    }
 }
 
+/// Forgets this client's failures for `username` after it got through.
+/// The account-wide count is left to expire on its own: otherwise one success
+/// would hand a fresh budget to everyone else still guessing.
 pub(crate) fn clear_failed_logins(
     login_attempts: &Mutex<HashMap<String, Vec<Instant>>>,
+    stage: LoginStage,
     username: &str,
+    client: &str,
 ) {
     login_attempts
         .lock()
         .unwrap()
-        .remove(&username.trim().to_lowercase());
+        .remove(&login_client_key(stage, username, client));
 }
-
 pub(crate) fn start_session_cleanup(sessions: Arc<RwLock<HashMap<String, Session>>>) {
     tokio::spawn(async move {
         loop {
@@ -457,6 +563,30 @@ pub(crate) fn valid_user_role(role: &str) -> bool {
     role == "Admin" || role == "Guest"
 }
 
+/// Prefix of session names for users signed in through LDAP.
+pub(crate) const LDAP_USER_PREFIX: &str = "ldap:";
+/// Prefix of session names for users signed in through OpenID Connect.
+pub(crate) const OIDC_USER_PREFIX: &str = "oidc:";
+
+/// Whether `username` belongs to an identity that came from outside AMUD.
+///
+/// Such names never match a row in `users`, which is what keeps an external
+/// user from acting on a local account of the same name (two-factor enrolment,
+/// password change, per-user boards).
+pub(crate) fn is_external_username(username: &str) -> bool {
+    let lower = username.trim().to_lowercase();
+    lower.starts_with(LDAP_USER_PREFIX) || lower.starts_with(OIDC_USER_PREFIX)
+}
+
+/// Whether `username` may be given to a local account.
+pub(crate) fn valid_local_username(username: &str) -> bool {
+    let name = username.trim();
+    !name.is_empty()
+        && name.chars().count() <= 64
+        && !name.chars().any(char::is_control)
+        && !is_external_username(name)
+}
+
 #[cfg(test)]
 mod agent_auth_tests {
     use super::*;
@@ -467,5 +597,174 @@ mod agent_auth_tests {
         assert!(verify_agent_auth("shared-secret", "nonce-abc", &proof));
         assert!(!verify_agent_auth("shared-secret", "wrong-nonce", &proof));
         assert!(!verify_agent_auth("wrong-secret", "nonce-abc", &proof));
+    }
+
+    const AGENT_NONCE: &str = "agent-nonce-0123456789";
+
+    fn mutual_line(secret: &str, server_nonce: &str) -> String {
+        let proof = amud_protocol::agent_auth_proof_v2(secret, server_nonce, AGENT_NONCE);
+        format!(r#"{{"auth":"{proof}","v":2,"nonce":"{AGENT_NONCE}"}}"#)
+    }
+
+    #[test]
+    fn mutual_handshake_returns_a_server_proof_the_agent_can_check() {
+        let outcome = check_agent_auth("s3cret", "srv-nonce", &mutual_line("s3cret", "srv-nonce"));
+        let expected = amud_protocol::server_auth_proof_v2("s3cret", "srv-nonce", AGENT_NONCE);
+        assert_eq!(
+            outcome,
+            AgentAuth::Mutual {
+                server_proof: expected
+            }
+        );
+    }
+
+    #[test]
+    fn mutual_handshake_rejects_wrong_secret_or_nonce() {
+        let line = mutual_line("s3cret", "srv-nonce");
+        assert_eq!(
+            check_agent_auth("other", "srv-nonce", &line),
+            AgentAuth::Rejected
+        );
+        assert_eq!(
+            check_agent_auth("s3cret", "replayed", &line),
+            AgentAuth::Rejected
+        );
+    }
+
+    #[test]
+    fn legacy_proof_is_reported_as_legacy_and_not_accepted_as_v2() {
+        let legacy = amud_protocol::agent_auth_proof("s3cret", "srv-nonce");
+        assert_eq!(
+            check_agent_auth("s3cret", "srv-nonce", &format!(r#"{{"auth":"{legacy}"}}"#)),
+            AgentAuth::Legacy
+        );
+        // The same proof labelled as version 2 must fail rather than fall back.
+        assert_eq!(
+            check_agent_auth(
+                "s3cret",
+                "srv-nonce",
+                &format!(r#"{{"auth":"{legacy}","v":2,"nonce":"{AGENT_NONCE}"}}"#)
+            ),
+            AgentAuth::Rejected
+        );
+    }
+
+    #[test]
+    fn server_proof_cannot_be_replayed_as_an_agent_proof() {
+        let server_proof = amud_protocol::server_auth_proof_v2("s3cret", "srv-nonce", AGENT_NONCE);
+        let line = format!(r#"{{"auth":"{server_proof}","v":2,"nonce":"{AGENT_NONCE}"}}"#);
+        assert_eq!(
+            check_agent_auth("s3cret", "srv-nonce", &line),
+            AgentAuth::Rejected
+        );
+    }
+
+    #[test]
+    fn one_client_cannot_lock_an_account_for_everyone() {
+        let store = Mutex::new(HashMap::new());
+        for _ in 0..LOGIN_MAX_PER_CLIENT {
+            record_failed_login(&store, LoginStage::Password, "admin", "198.51.100.7");
+        }
+        assert!(login_rate_limited(
+            &store,
+            LoginStage::Password,
+            "admin",
+            "198.51.100.7"
+        ));
+        assert!(
+            !login_rate_limited(&store, LoginStage::Password, "admin", "203.0.113.9"),
+            "another client still gets its own attempts"
+        );
+        assert!(!login_rate_limited(
+            &store,
+            LoginStage::Password,
+            "other",
+            "198.51.100.7"
+        ));
+        // A success clears only that client's failures.
+        clear_failed_logins(&store, LoginStage::Password, "admin", "198.51.100.7");
+        assert!(!login_rate_limited(
+            &store,
+            LoginStage::Password,
+            "admin",
+            "198.51.100.7"
+        ));
+    }
+
+    #[test]
+    fn guesses_from_many_clients_hit_the_account_limit() {
+        let store = Mutex::new(HashMap::new());
+        for i in 0..50 {
+            record_failed_login(
+                &store,
+                LoginStage::Password,
+                "admin",
+                &format!("198.51.100.{i}"),
+            );
+        }
+        assert!(login_rate_limited(
+            &store,
+            LoginStage::Password,
+            "admin",
+            "203.0.113.9"
+        ));
+    }
+
+    #[test]
+    fn codes_are_limited_across_clients_and_stages_are_separate() {
+        let store = Mutex::new(HashMap::new());
+        for i in 0..LOGIN_MAX_PER_CLIENT {
+            record_failed_login(
+                &store,
+                LoginStage::SecondFactor,
+                "admin",
+                &format!("198.51.100.{i}"),
+            );
+        }
+        assert!(login_rate_limited(
+            &store,
+            LoginStage::SecondFactor,
+            "admin",
+            "203.0.113.9"
+        ));
+        assert!(!login_rate_limited(
+            &store,
+            LoginStage::Password,
+            "admin",
+            "203.0.113.9"
+        ));
+        assert!(!login_rate_limited(
+            &store,
+            LoginStage::Reset,
+            "admin",
+            "203.0.113.9"
+        ));
+    }
+
+    #[test]
+    fn reserved_prefixes_are_not_local_usernames() {
+        assert!(valid_local_username("alice"));
+        assert!(!valid_local_username("ldap:alice"));
+        assert!(!valid_local_username(" OIDC:alice"));
+        assert!(!valid_local_username(""));
+        assert!(is_external_username("ldap:admin"));
+        assert!(!is_external_username("admin"));
+    }
+
+    #[test]
+    fn malformed_auth_lines_are_rejected() {
+        for line in [
+            "",
+            "{}",
+            "not json",
+            r#"{"auth":""}"#,
+            r#"{"auth":"x","v":2}"#,
+        ] {
+            assert_eq!(
+                check_agent_auth("s3cret", "n", line),
+                AgentAuth::Rejected,
+                "{line}"
+            );
+        }
     }
 }

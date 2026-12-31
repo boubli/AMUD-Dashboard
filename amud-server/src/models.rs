@@ -8,7 +8,31 @@ use std::time::Instant;
 #[derive(Clone)]
 pub struct AgentCommandHandle {
     pub id: u64,
-    pub tx: tokio::sync::mpsc::UnboundedSender<String>,
+    /// Bounded, so an agent that stops reading cannot make the server queue
+    /// commands without limit.
+    pub tx: tokio::sync::mpsc::Sender<String>,
+    /// True when nobody between the two ends can read the link: a Unix socket,
+    /// TLS, or loopback TCP. Secrets are only sent over such a link.
+    pub confidential: bool,
+}
+
+impl AgentCommandHandle {
+    /// Queues one newline-terminated line for the agent. Returns `false` when
+    /// the agent has gone away or its queue is full.
+    pub fn send_line(&self, line: String) -> bool {
+        self.tx.try_send(line).is_ok()
+    }
+
+    /// Serialises `value` as one JSON line and queues it.
+    pub fn send_json(&self, value: &impl Serialize) -> bool {
+        match serde_json::to_string(value) {
+            Ok(mut line) => {
+                line.push('\n');
+                self.send_line(line)
+            }
+            Err(_) => false,
+        }
+    }
 }
 
 /// Per-node connection metadata for the multi-node dashboard.

@@ -24,6 +24,15 @@ pub async fn list_users_handler(
         .unwrap()
 }
 
+fn invalid_username_response() -> Response {
+    api_json(
+        StatusCode::BAD_REQUEST,
+        serde_json::json!({
+            "error": "Usernames need 1 to 64 characters and cannot start with \"ldap:\" or \"oidc:\"."
+        }),
+    )
+}
+
 #[derive(Deserialize)]
 pub struct AddUserForm {
     username: String,
@@ -62,6 +71,10 @@ pub async fn add_user_handler(
             StatusCode::BAD_REQUEST,
             serde_json::json!({"error": "Role must be Admin or Guest."}),
         );
+    }
+
+    if !crate::auth::valid_local_username(&form.username) {
+        return invalid_username_response();
     }
 
     let pass = form.password.unwrap_or_default();
@@ -138,6 +151,10 @@ pub async fn edit_user_handler(
             StatusCode::BAD_REQUEST,
             serde_json::json!({"error": "Role must be Admin or Guest."}),
         );
+    }
+
+    if !crate::auth::valid_local_username(&form.username) {
+        return invalid_username_response();
     }
 
     let username = form.username.trim().to_string();

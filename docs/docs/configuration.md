@@ -382,6 +382,12 @@ These are set on the **server** or **agent** process (Docker `environment:`, sys
 | `AMUD_SECRETS_KEY` | Server | auto-generated file | 32-byte key (base64url or 64-char hex) for encrypting integration tokens at rest in SQLite. If unset, AMUD writes `data/.amud-secrets-key` on first boot — back it up with `amud.db`. |
 | `AMUD_AGENT_SECRET` | Both | *(required)* | Shared secret for agent ↔ server IPC authentication |
 | `AMUD_SOCKET_PATH` | Both | `/var/run/amud/amud.sock` | Unix socket path for agent IPC |
+| `AMUD_AGENT_TCP_LISTEN` | Server | unset | TCP address for remote agents, for example `0.0.0.0:8050`. Non-loopback plain TCP also needs TLS or `AMUD_AGENT_ALLOW_PLAINTEXT=1` |
+| `AMUD_AGENT_ALLOW_PLAINTEXT` | Both | unset | `1` allows plain TCP to another machine. Set it on the server and on each remote agent. Prefer TLS |
+| `AMUD_AGENT_LEGACY_AUTH` | Server | `1` | Set `0` to refuse agents that use the old one-way handshake |
+| `AMUD_AGENT_ALLOW_LEGACY_SERVER` | Agent | unset | `1` lets a current agent connect to an older dashboard that cannot prove the secret |
+| `AMUD_TRUSTED_PROXIES` | Server | unset | Proxy addresses or CIDR ranges whose `X-Forwarded-For` is trusted |
+| `AMUD_TRUST_PROXY` | Server | unset | `1` trusts forwarded headers from loopback and private ranges when `AMUD_TRUSTED_PROXIES` is unset |
 | `AMUD_ENABLE_PROXMOX` | Server | `false` | Set `true` on a Proxmox LXC host to show the Proxmox settings tab |
 | `AMUD_DOCKER` | Agent | auto | Enabled when `/var/run/docker.sock` is mounted. Set `0` to disable Docker monitoring and container controls. |
 | `PVE_NODE` | Agent | hostname | Proxmox node name for LXC API calls when it differs from `/etc/hostname` |

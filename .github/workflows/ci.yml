@@ -32,6 +32,9 @@ jobs:
       - name: cargo test
         run: cargo test --workspace --lib
 
+      - name: cargo test agent
+        run: cargo test -p amud-agent --bins
+
       - name: Verify Store catalog
         run: cargo run --quiet -p amud-cli -- store verify
 

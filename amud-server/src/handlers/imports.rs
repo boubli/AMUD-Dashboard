@@ -6,7 +6,7 @@ pub(crate) use crate::auth::{
     clear_failed_logins, csrf_forbidden_response, csrf_token_for_session, expired_session_cookie,
     generate_session_token, get_session, hash_password, login_rate_limited, now_epoch_secs,
     record_failed_login, require_admin_session, revoke_sessions_for_user, session_cookie,
-    valid_user_role, validate_csrf, verify_password, CspNonce,
+    valid_user_role, validate_csrf, verify_password, CspNonce, LoginStage,
 };
 pub(crate) use crate::db::{
     delete_category_by_id, delete_feed_category_by_id, delete_user_by_id, delete_wol_device,
@@ -21,7 +21,7 @@ pub(crate) use crate::db::{
 pub(crate) use crate::feed_icons::{host_from_url, resolve_feed_logo};
 pub(crate) use crate::logos::{fallback_brand_logo, resolve_logo_from_manifest};
 pub(crate) use crate::models::{AppState, Session};
-pub(crate) use crate::security::{sanitize_rss_feed_url, url_allowed_for_webhook};
+pub(crate) use crate::security::{client_ip, sanitize_rss_feed_url, url_allowed_for_webhook};
 pub(crate) use crate::settings::{
     apply_integration_cache_limits, apply_performance_preset, default_integration_visible_metrics,
     parse_guest_visible_categories, parse_show_container_metrics, resolve_card_span,

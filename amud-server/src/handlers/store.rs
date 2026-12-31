@@ -249,8 +249,7 @@ async fn enqueue_job(state: &Arc<AppState>, body: StoreBody, action: &str) -> Re
         inputs,
     };
     if let Some(handle) = crate::agent::agent_session_for(state, &node_id) {
-        if let Ok(serialized) = serde_json::to_string(&payload) {
-            let _ = handle.tx.send(format!("{serialized}\n"));
+        if handle.send_json(&payload) {
             return api_json(
                 StatusCode::ACCEPTED,
                 json!({ "job_id": job_id, "state": "queued" }),

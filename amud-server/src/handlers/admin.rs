@@ -255,19 +255,18 @@ pub async fn test_proxmox_handler(
     let mut success = false;
     let mut error = None;
 
-    if let Ok(mut serialized) = serde_json::to_vec(&cmd) {
-        serialized.push(b'\n');
-
+    {
+        // With no node named, ask the agent that actually sits on a Proxmox
+        // host; only that one is ever given the token.
         let node_tag = form.get("node_tag").map(|s| s.as_str());
-        let sent = {
-            if let Some(tx) = crate::agent::agent_session_for_or_any(&state, node_tag) {
-                tx.tx
-                    .send(String::from_utf8_lossy(&serialized).into_owned())
-                    .is_ok()
-            } else {
-                false
-            }
-        };
+        let target = crate::agent::agent_session_for_pve(&state, node_tag);
+        let token_withheld = target
+            .as_ref()
+            .map(|(tag, agent)| !crate::agent::may_receive_pve_token(&state, tag, agent))
+            .unwrap_or(false);
+        let sent = target
+            .map(|(_, agent)| agent.send_json(&cmd))
+            .unwrap_or(false);
 
         if sent {
             let start = std::time::Instant::now();
@@ -282,11 +281,17 @@ pub async fn test_proxmox_handler(
             if !success && error.is_none() {
                 error = Some("Connection test timed out waiting for agent response".to_string());
             }
+            if !success && token_withheld {
+                // The agent may still have its own PVE_API_TOKEN, so the test
+                // runs either way; this explains a failure caused by the rule.
+                error = Some(format!(
+                    "{} (The stored token was not sent to this agent: it is only sent to an agent that reports the proxmox capability over a Unix socket, TLS or loopback. Set AMUD_PLATFORM=proxmox or PVE_API_TOKEN on that agent.)",
+                    error.unwrap_or_default()
+                ));
+            }
         } else {
             error = Some("AMUD Agent is offline or not connected".to_string());
         }
-    } else {
-        error = Some("Failed to serialize test command".to_string());
     }
 
     let body = serde_json::json!({
@@ -408,7 +413,8 @@ pub async fn credentials_handler(
                 .query_row(params![new_username], |row| row.get(0))
                 .unwrap_or(0);
 
-            if count > 0 {
+            // Names reserved for LDAP and SSO users are reported as taken.
+            if count > 0 || !crate::auth::valid_local_username(&new_username) {
                 return CredOutcome::UsernameTaken;
             }
 

@@ -13,8 +13,15 @@ title: Changelog
 - **AMUD Store v1** — declarative `store-catalog` manifests, Docker driver executed by `amud-agent`, admin `/store` GUI with dry-run and live logs, adopt/register separation, and `amud-cli store`.
 - **Store prerequisites are checked, not assumed** — `amud-cli store verify` validates a catalog and `amud-cli store preflight` checks a host. The Docker image carries the Docker CLI and Compose plugin, and the Proxmox installer and updater ship the catalog and `amud-cli`.
 
+### Security
+- **Mutual agent handshake** — the agent verifies the dashboard before sending telemetry or accepting commands. Plain remote TCP is refused unless TLS is on or `AMUD_AGENT_ALLOW_PLAINTEXT=1` is set on both sides. **Breaking** for `AMUD_AGENT_TCP_LISTEN=0.0.0.0:8050` without TLS.
+- **Proxmox token scope** — the token is sent only on the Unix socket, TLS, or loopback, and only to a node that reports the `proxmox` capability.
+- **Login limits and client address** — failures are counted per client address. `X-Forwarded-For` is trusted only from a configured proxy.
+- **OIDC and LDAP** — ID token checks, browser-bound callback state, accounts keyed by issuer and subject, LDAP filter escaping, and directory or SSO users kept separate from local accounts.
+
 ### Changed
 - A node is offered for Store installs only when its agent finds Docker Compose and a valid catalog. The Store work directory defaults to `/var/lib/amud/store`.
+- Upgrade the dashboard before agents. `AMUD_AGENT_LEGACY_AUTH=0` refuses the old one-way handshake. Node tags are limited to 64 characters of letters, digits, `.`, `_`, `-`, and single spaces.
 
 ---
 

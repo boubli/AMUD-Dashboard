@@ -152,7 +152,13 @@ pub async fn login_2fa_handler(
     let Some((token, pending)) = load_pending(&state, &headers) else {
         return Redirect::to("/login").into_response();
     };
-    if login_rate_limited(&state.login_attempts, &pending.username) {
+    let client = client_ip(&headers);
+    if login_rate_limited(
+        &state.login_attempts,
+        LoginStage::SecondFactor,
+        &pending.username,
+        &client,
+    ) {
         return Response::builder()
             .status(StatusCode::TOO_MANY_REQUESTS)
             .body(axum::body::Body::from(
@@ -171,11 +177,21 @@ pub async fn login_2fa_handler(
     .await;
 
     if outcome == SecondFactor::Invalid {
-        record_failed_login(&state.login_attempts, &pending.username);
+        record_failed_login(
+            &state.login_attempts,
+            LoginStage::SecondFactor,
+            &pending.username,
+            &client,
+        );
         return Redirect::to("/login/2fa?error=1").into_response();
     }
 
-    clear_failed_logins(&state.login_attempts, &pending.username);
+    clear_failed_logins(
+        &state.login_attempts,
+        LoginStage::SecondFactor,
+        &pending.username,
+        &client,
+    );
     state.pending_2fa.write().unwrap().remove(&token);
     let used_recovery = outcome == SecondFactor::Recovery;
     let headers_c = headers.clone();
@@ -336,7 +352,13 @@ pub async fn login_2fa_setup_handler(
     let Some((token, pending)) = load_pending(&state, &headers) else {
         return Redirect::to("/login").into_response();
     };
-    if login_rate_limited(&state.login_attempts, &pending.username) {
+    let client = client_ip(&headers);
+    if login_rate_limited(
+        &state.login_attempts,
+        LoginStage::SecondFactor,
+        &pending.username,
+        &client,
+    ) {
         return Response::builder()
             .status(StatusCode::TOO_MANY_REQUESTS)
             .body(axum::body::Body::from(
@@ -359,10 +381,20 @@ pub async fn login_2fa_setup_handler(
     })
     .await;
     let Some(codes) = confirmed else {
-        record_failed_login(&state.login_attempts, &pending.username);
+        record_failed_login(
+            &state.login_attempts,
+            LoginStage::SecondFactor,
+            &pending.username,
+            &client,
+        );
         return Redirect::to("/login/2fa/setup?error=1").into_response();
     };
-    clear_failed_logins(&state.login_attempts, &pending.username);
+    clear_failed_logins(
+        &state.login_attempts,
+        LoginStage::SecondFactor,
+        &pending.username,
+        &client,
+    );
     if let Some(entry) = state.pending_2fa.write().unwrap().get_mut(&token) {
         entry.recovery_codes = codes;
         entry.setup = false;
@@ -449,7 +481,8 @@ pub async fn reset_password_handler(
         .to_string();
     let code = form.get("code").cloned().unwrap_or_default();
     let new_password = form.get("new_password").cloned().unwrap_or_default();
-    if login_rate_limited(&state.login_attempts, &username) {
+    let client = client_ip(&headers);
+    if login_rate_limited(&state.login_attempts, LoginStage::Reset, &username, &client) {
         return Response::builder()
             .status(StatusCode::TOO_MANY_REQUESTS)
             .body(axum::body::Body::from(
@@ -464,10 +497,10 @@ pub async fn reset_password_handler(
     })
     .await;
     let ResetOutcome::Ok(factor) = outcome else {
-        record_failed_login(&state.login_attempts, &username);
+        record_failed_login(&state.login_attempts, LoginStage::Reset, &username, &client);
         return Redirect::to("/reset-password?error=1").into_response();
     };
-    clear_failed_logins(&state.login_attempts, &username);
+    clear_failed_logins(&state.login_attempts, LoginStage::Reset, &username, &client);
     revoke_sessions_for_user(&state.sessions, &username);
     let headers_c = headers.clone();
     let user_c = username.clone();

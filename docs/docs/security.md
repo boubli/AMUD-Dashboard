@@ -32,7 +32,7 @@ Local AMUD accounts can use **TOTP** (authenticator app, 6 digits, 30-second ste
 
 TOTP secrets are encrypted at rest with the same key as integration secrets (`AMUD_SECRETS_KEY` or `data/.amud-secrets-key`). Recovery codes are stored as Argon2id hashes and are single-use.
 
-After the password step, AMUD sets a short-lived HttpOnly `amud_2fa` cookie (5 minutes). That cookie is **not** a dashboard session. Failed TOTP or recovery attempts share the existing per-username login rate limit (5 / 5 minutes) plus the IP limit.
+After the password step, AMUD sets a short-lived HttpOnly `amud_2fa` cookie (5 minutes). That cookie is **not** a dashboard session. Failed TOTP or recovery attempts are limited per client address and per account (5 failures in 5 minutes) plus the IP limit.
 
 ### Self-service password reset
 
@@ -77,21 +77,45 @@ If you terminate TLS at Nginx, Caddy, or Traefik, see [Reverse Proxy](./installa
 
 ## Login rate limiting
 
-Failed login attempts are tracked **per username** (case-insensitive):
+Failed attempts are counted per **client address and username** (the username is case-insensitive):
 
-- **Maximum:** 5 failed attempts
-- **Window:** 5 minutes
-- **Scope:** In-memory (resets on service restart)
+- **Per address:** 5 failed attempts in 5 minutes. One address being blocked does not block the same account from another address.
+- **Passwords, whole account:** 50 failures in 5 minutes, from any addresses together, so a guess spread over many addresses still stops.
+- **TOTP, recovery codes, and password reset:** 5 failures in 5 minutes for the account, from any addresses. A six-digit code is small enough that the tighter limit is the one that matters.
+- **Scope:** In-memory (resets on service restart). An IPv6 client is counted by its `/64`.
 
-When the limit is reached, login is temporarily blocked for that username until the window expires. Use the CLI password reset procedure in [Troubleshooting](./troubleshooting.md#reset-or-change-the-admin-password-from-cli) if you are locked out after repeated mistakes.
+The client address is the TCP peer. `X-Forwarded-For` and `X-Real-IP` are ignored unless the peer is a trusted proxy:
+
+| Variable | Effect |
+|---|---|
+| `AMUD_TRUSTED_PROXIES` | Comma-separated addresses or CIDR ranges, for example `127.0.0.1,10.0.0.0/8`. The header is read from the right, and the first address that is not a trusted proxy is the client. |
+| `AMUD_TRUST_PROXY=1` | Same idea, trusting loopback and private ranges, when `AMUD_TRUSTED_PROXIES` is unset. |
+
+Set one of these when a reverse proxy on the same host or Docker network is the only thing that can reach AMUD. If AMUD is reachable directly, leave both unset: otherwise a client can pick its own address by sending the header.
+
+Use the CLI password reset procedure in [Troubleshooting](./troubleshooting.md#reset-or-change-the-admin-password-from-cli) if you are locked out after repeated mistakes.
+
+---
+
+## LDAP and OpenID Connect
+
+LDAP search filters escape the username ([RFC 4515](https://www.rfc-editor.org/rfc/rfc4515)), so a name containing `*`, `(`, `)`, or `\` cannot change which directory entry is selected. The filter must match exactly one entry, and an empty password is refused (an empty password would otherwise be an anonymous bind).
+
+A directory user signs in under the name `ldap:<username>`. That name is never treated as the local account of the same spelling, so an LDAP user called `admin` does not receive the local admin account's two-factor settings, password, or boards. Local usernames cannot start with `ldap:` or `oidc:`.
+
+OpenID Connect uses the authorization-code flow with PKCE and a nonce. The callback is accepted only from the browser that started the sign-in. AMUD requires an ID token whose issuer, audience, expiry, nonce, and subject match that sign-in, and a userinfo response (when the provider has one) for the same subject. A failure at any of those checks returns to the login page; it does not fall back to a shared `oidc-user` account. Accounts are keyed by issuer and subject, not by `preferred_username` or email, which the user can often change at the provider. The session name starts with `oidc:`.
+
+The issuer URL must be `https` in any deployment where the sign-in leaves the machine. With `http`, AMUD logs a warning and the tokens travel unencrypted.
 
 ---
 
 ## Agent IPC authentication (`AMUD_AGENT_SECRET`)
 
-The host **amud-agent** and the LXC/container **amud-server** share a secret (`AMUD_AGENT_SECRET`) used to authenticate telemetry over the Unix socket. This is **not** your Proxmox API token.
+The host **amud-agent** and **amud-server** share a secret (`AMUD_AGENT_SECRET`). Both sides prove they know it before telemetry or commands are accepted. This is **not** your Proxmox API token.
 
-The secret must match on both sides. Mismatch causes `invalid IPC authentication` in agent logs and **0% host metrics** on the dashboard.
+The secret must match on both sides. A mismatch causes `invalid IPC authentication` in the logs and **0% host metrics** on the dashboard. A current agent also refuses a dashboard that cannot prove the secret.
+
+Remote TCP must use TLS, or `AMUD_AGENT_ALLOW_PLAINTEXT=1` on both ends of a path you already encrypt. See [TCP and TLS](./multi-node/tcp-and-tls.md). The Proxmox API token is sent only to an agent on the Unix socket, on TLS, or on loopback, and only when that agent reports the `proxmox` capability.
 
 See [Troubleshooting → AMUD Agent Secret](./troubleshooting.md#amud-agent-secret--ipc-authentication) for verification commands.
 
@@ -129,4 +153,6 @@ Treat the Docker socket mount as a **trust boundary**: read-only (`:ro`) protect
 2. Use a restricted Proxmox API token (read-only audit), not root credentials.
 3. Terminate TLS at a reverse proxy; set `AMUD_SECURE_COOKIES=1`.
 4. Do not expose port `8000` to the public internet without authentication and TLS.
-5. Rotate `AMUD_AGENT_SECRET` and Proxmox tokens if they were ever exposed in logs or chat.
+5. Do not expose agent port `8050` without TLS. Plain remote TCP needs `AMUD_AGENT_ALLOW_PLAINTEXT=1` and a path you already encrypt.
+6. Behind a reverse proxy, set `AMUD_TRUSTED_PROXIES` (or `AMUD_TRUST_PROXY=1`) only if clients cannot reach AMUD directly.
+7. Rotate `AMUD_AGENT_SECRET` and Proxmox tokens if they were ever exposed in logs or chat.

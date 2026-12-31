@@ -273,15 +273,39 @@ fn agent_capabilities() -> Vec<String> {
             caps.push("store".to_string());
         }
     }
-    if !get_pve_api_token().is_empty()
-        || pve_token_from_env().is_some()
-        || std::env::var("AMUD_PLATFORM")
-            .map(|s| s.eq_ignore_ascii_case("proxmox"))
-            .unwrap_or(false)
-    {
+    if is_proxmox_host() {
         caps.push("proxmox".to_string());
     }
     caps
+}
+
+/// Whether this agent sits where a Proxmox API can be reached. The server sends
+/// its stored API token only to agents that say so, so this must describe the
+/// host itself and never depend on having been given a token.
+fn is_proxmox_host() -> bool {
+    if pve_token_from_env().is_some()
+        || std::env::var("AMUD_PLATFORM")
+            .map(|s| s.trim().eq_ignore_ascii_case("proxmox"))
+            .unwrap_or(false)
+        || std::path::Path::new("/etc/pve").is_dir()
+    {
+        return true;
+    }
+    // A containerised agent with host networking on a Proxmox node sees the API
+    // port but not /etc/pve. The probe result is kept for five minutes because
+    // capabilities are reported with every telemetry frame.
+    static CACHE: OnceLock<Mutex<Option<(Instant, bool)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(None));
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((checked_at, reachable)) = *guard {
+        if checked_at.elapsed() < Duration::from_secs(300) {
+            return reachable;
+        }
+    }
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], 8006));
+    let reachable = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok();
+    *guard = Some((Instant::now(), reachable));
+    reachable
 }
 
 fn reset_network_baseline() {
@@ -682,6 +706,293 @@ impl AgentIpcStream {
             Self::Tls(s) => Ok(Self::Tls(s.try_clone())),
         }
     }
+
+    /// Sets the read timeout of the underlying socket. Clones share the socket,
+    /// so this applies to every clone.
+    fn set_read_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
+        match self {
+            #[cfg(unix)]
+            Self::Unix(s) => s.set_read_timeout(timeout),
+            Self::Tcp(s) => s.set_read_timeout(timeout),
+            Self::Tls(s) => s
+                .inner
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .sock
+                .set_read_timeout(timeout),
+        }
+    }
+
+    /// Read timeout to use once the handshake is done. The TLS stream is one
+    /// object behind a mutex shared by the reader thread and the telemetry
+    /// writer, so a reader blocked in `read` would hold the lock and starve
+    /// every write. A short timeout makes the reader let go regularly. Plain
+    /// sockets are duplicated handles with no shared lock and can block.
+    fn steady_read_timeout(&self) -> Option<Duration> {
+        match self {
+            Self::Tls(_) => Some(TLS_READ_SLICE),
+            _ => None,
+        }
+    }
+
+    /// Closes both directions so any thread still using a clone fails promptly.
+    fn shutdown(&self) {
+        let how = std::net::Shutdown::Both;
+        let _ = match self {
+            #[cfg(unix)]
+            Self::Unix(s) => s.shutdown(how),
+            Self::Tcp(s) => s.shutdown(how),
+            Self::Tls(s) => s
+                .inner
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .sock
+                .shutdown(how),
+        };
+    }
+}
+
+/// Longest the TLS reader holds the stream lock per attempt.
+const TLS_READ_SLICE: Duration = Duration::from_millis(200);
+/// Pause after an empty read slice, with the lock released, so a waiting
+/// writer is sure to get the stream before the reader takes it again.
+const READ_YIELD: Duration = Duration::from_millis(10);
+
+#[derive(Debug)]
+enum LineRead {
+    /// A complete line is in the buffer, without its newline.
+    Line,
+    /// The peer closed the connection.
+    Eof,
+    /// The read timed out. Bytes read so far stay in the buffer.
+    Pending,
+}
+
+/// Reads one `\n`-terminated line into `buf`, refusing lines longer than `max`
+/// bytes so the peer cannot make this process buffer without limit. The caller
+/// clears `buf` after each complete line.
+fn read_capped_line<R: std::io::BufRead>(
+    reader: &mut R,
+    buf: &mut Vec<u8>,
+    max: usize,
+) -> std::io::Result<LineRead> {
+    use std::io::ErrorKind;
+    loop {
+        let available = match reader.fill_buf() {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                return Ok(LineRead::Pending)
+            }
+            Err(e) => return Err(e),
+        };
+        if available.is_empty() {
+            return Ok(LineRead::Eof);
+        }
+        let newline = available.iter().position(|b| *b == b'\n');
+        let chunk = &available[..newline.unwrap_or(available.len())];
+        if buf.len() + chunk.len() > max {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidData,
+                format!("line longer than {max} bytes"),
+            ));
+        }
+        buf.extend_from_slice(chunk);
+        let consumed = newline.map(|pos| pos + 1).unwrap_or(available.len());
+        reader.consume(consumed);
+        if newline.is_some() {
+            if buf.last() == Some(&b'\r') {
+                buf.pop();
+            }
+            return Ok(LineRead::Line);
+        }
+    }
+}
+
+fn env_flag(name: &str) -> bool {
+    matches!(
+        std::env::var(name)
+            .ok()
+            .as_deref()
+            .map(str::trim)
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("1") | Some("true") | Some("yes")
+    )
+}
+
+/// Whether `host` (no port, no brackets) names this machine only.
+fn host_is_loopback(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .map(|ip| ip.is_loopback())
+            .unwrap_or(false)
+}
+
+/// Decides whether a TCP link to `host` may be used as configured. Unencrypted
+/// TCP to another machine would expose commands, telemetry and Store secrets to
+/// anyone on the path, so it needs an explicit opt-in.
+fn check_tcp_link_policy(host: &str, tls: bool, plaintext_allowed: bool) -> Result<(), String> {
+    if tls || host_is_loopback(host) || plaintext_allowed {
+        return Ok(());
+    }
+    Err(format!(
+        "refusing an unencrypted connection to {host}. Set AMUD_AGENT_TLS=1 with AMUD_AGENT_TLS_CA (the dashboard needs AMUD_AGENT_TLS_CERT and AMUD_AGENT_TLS_KEY), or set AMUD_AGENT_ALLOW_PLAINTEXT=1 if the network path is already encrypted (VPN, WireGuard, Tailscale)"
+    ))
+}
+
+fn random_nonce() -> std::io::Result<String> {
+    let mut bytes = [0u8; 32];
+    getrandom::getrandom(&mut bytes)
+        .map_err(|e| std::io::Error::other(format!("no system randomness: {e}")))?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Reads one handshake line, giving up at `deadline`.
+fn read_handshake_line<R: std::io::BufRead>(
+    reader: &mut R,
+    deadline: Instant,
+) -> std::io::Result<String> {
+    let mut buf = Vec::with_capacity(256);
+    loop {
+        match read_capped_line(reader, &mut buf, amud_protocol::MAX_PREAUTH_LINE_BYTES)? {
+            LineRead::Line => return Ok(String::from_utf8_lossy(&buf).into_owned()),
+            LineRead::Eof => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "the dashboard closed the connection during authentication (check that AMUD_AGENT_SECRET matches)",
+                ))
+            }
+            LineRead::Pending => {
+                if Instant::now() >= deadline {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "the dashboard did not complete authentication in time",
+                    ));
+                }
+            }
+        }
+    }
+}
+
+fn write_json_line(stream: &mut AgentIpcStream, value: &impl Serialize) -> std::io::Result<()> {
+    let mut serialized = serde_json::to_vec(value).map_err(std::io::Error::other)?;
+    serialized.push(b'\n');
+    stream.write_all(&serialized)?;
+    stream.flush()
+}
+
+/// What the agent sends for a given challenge, and what it must then check.
+#[derive(Debug, PartialEq, Eq)]
+enum HandshakePlan {
+    /// Send the version-2 proof; the dashboard must answer with this value.
+    Mutual {
+        proof: String,
+        agent_nonce: String,
+        expected_server_proof: String,
+    },
+    /// Send the original one-way proof. The dashboard is not verified.
+    Legacy { proof: String },
+}
+
+fn plan_handshake(
+    secret: &str,
+    challenge: &ChallengeMessage,
+    agent_nonce: String,
+    legacy_allowed: bool,
+) -> Result<HandshakePlan, String> {
+    let server_nonce = challenge
+        .challenge
+        .as_deref()
+        .filter(|n| !n.is_empty())
+        .ok_or("Missing IPC auth challenge from server")?;
+    if challenge.v.unwrap_or(1) >= amud_protocol::AUTH_VERSION_MUTUAL {
+        return Ok(HandshakePlan::Mutual {
+            proof: amud_protocol::agent_auth_proof_v2(secret, server_nonce, &agent_nonce),
+            expected_server_proof: amud_protocol::server_auth_proof_v2(
+                secret,
+                server_nonce,
+                &agent_nonce,
+            ),
+            agent_nonce,
+        });
+    }
+    // A challenge without a version comes from an old dashboard, or from
+    // someone who removed the field to avoid having to prove anything. The
+    // agent runs privileged commands for its peer, so it does not guess.
+    if legacy_allowed {
+        Ok(HandshakePlan::Legacy {
+            proof: agent_auth_proof(secret, server_nonce),
+        })
+    } else {
+        Err("the dashboard did not offer mutual authentication, so it cannot be verified. Upgrade the dashboard, or set AMUD_AGENT_ALLOW_LEGACY_SERVER=1 to connect to an older one without verifying it".into())
+    }
+}
+
+/// Runs the handshake on a fresh connection. Returns only after the dashboard
+/// has proved it knows the shared secret (unless the legacy opt-in is set).
+fn authenticate<R: std::io::BufRead>(
+    reader: &mut R,
+    stream: &mut AgentIpcStream,
+    secret: &str,
+) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind};
+    let deadline = Instant::now() + Duration::from_secs(amud_protocol::AUTH_TIMEOUT_SECS);
+    let challenge_line = read_handshake_line(reader, deadline)?;
+    let challenge = serde_json::from_str::<ChallengeMessage>(&challenge_line).map_err(|_| {
+        Error::new(
+            ErrorKind::InvalidData,
+            "Missing IPC auth challenge from server",
+        )
+    })?;
+    let plan = plan_handshake(
+        secret,
+        &challenge,
+        random_nonce()?,
+        env_flag("AMUD_AGENT_ALLOW_LEGACY_SERVER"),
+    )
+    .map_err(|e| Error::new(ErrorKind::PermissionDenied, e))?;
+    match plan {
+        HandshakePlan::Mutual {
+            proof,
+            agent_nonce,
+            expected_server_proof,
+        } => {
+            write_json_line(
+                stream,
+                &AuthProofMessage {
+                    auth: proof,
+                    v: Some(amud_protocol::AUTH_VERSION_MUTUAL),
+                    nonce: Some(agent_nonce),
+                },
+            )?;
+            let reply = read_handshake_line(reader, deadline)?;
+            let server_proof = serde_json::from_str::<amud_protocol::ServerAuthMessage>(&reply)
+                .map(|m| m.server_auth)
+                .unwrap_or_default();
+            if !amud_protocol::constant_time_eq(&server_proof, &expected_server_proof) {
+                return Err(Error::new(
+                    ErrorKind::PermissionDenied,
+                    "the dashboard failed to prove it knows AMUD_AGENT_SECRET; refusing to take commands from it",
+                ));
+            }
+            Ok(())
+        }
+        HandshakePlan::Legacy { proof } => {
+            eprintln!(
+                "WARNING: connected to a dashboard that cannot prove its identity (AMUD_AGENT_ALLOW_LEGACY_SERVER=1). Upgrade the dashboard."
+            );
+            write_json_line(
+                stream,
+                &AuthProofMessage {
+                    auth: proof,
+                    v: None,
+                    nonce: None,
+                },
+            )
+        }
+    }
 }
 
 impl Read for AgentIpcStream {
@@ -838,14 +1149,20 @@ fn establish_connection() -> Result<AgentIpcStream, std::io::Error> {
                     "AMUD_NODE_TAG is required when using AMUD_SERVER_ADDR (remote agent)",
                 ));
             }
-            println!("Connecting via TCP to {addr}");
-            let tcp = std::net::TcpStream::connect(&addr)?;
             let host = addr
                 .rsplit_once(':')
                 .map(|(h, _)| h)
                 .unwrap_or(addr.as_str())
                 .trim_start_matches('[')
                 .trim_end_matches(']');
+            check_tcp_link_policy(
+                host,
+                agent_tls_enabled(),
+                env_flag("AMUD_AGENT_ALLOW_PLAINTEXT"),
+            )
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+            println!("Connecting via TCP to {addr}");
+            let tcp = std::net::TcpStream::connect(&addr)?;
             return wrap_tcp_maybe_tls(tcp, host);
         }
     }
@@ -862,9 +1179,20 @@ fn establish_connection() -> Result<AgentIpcStream, std::io::Error> {
     #[cfg(windows)]
     {
         let addr = std::env::var("AMUD_TCP_ADDR").unwrap_or_else(|_| "127.0.0.1:8050".to_string());
+        let host = addr
+            .rsplit_once(':')
+            .map(|(h, _)| h)
+            .unwrap_or("localhost")
+            .trim_start_matches('[')
+            .trim_end_matches(']');
+        check_tcp_link_policy(
+            host,
+            agent_tls_enabled(),
+            env_flag("AMUD_AGENT_ALLOW_PLAINTEXT"),
+        )
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
         println!("Connecting via TCP to {addr}");
         let tcp = std::net::TcpStream::connect(&addr)?;
-        let host = addr.rsplit_once(':').map(|(h, _)| h).unwrap_or("localhost");
         wrap_tcp_maybe_tls(tcp, host)
     }
 
@@ -1445,30 +1773,17 @@ fn run_telemetry_loop(mut stream: AgentIpcStream) -> Result<(), std::io::Error> 
         ));
     }
 
-    // Server sends a challenge first; respond with SHA-256(secret || nonce) — secret never on the wire.
-    {
-        use std::io::{BufRead, BufReader};
-        let mut reader = BufReader::new(stream.try_clone()?);
-        let mut challenge_line = String::new();
-        reader.read_line(&mut challenge_line)?;
-        let nonce = serde_json::from_str::<ChallengeMessage>(&challenge_line)
-            .ok()
-            .and_then(|m| m.challenge)
-            .filter(|n| !n.is_empty())
-            .ok_or_else(|| {
-                std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    "Missing IPC auth challenge from server",
-                )
-            })?;
-        let proof = agent_auth_proof(&agent_secret, &nonce);
-        let auth = AuthProofMessage { auth: proof };
-        if let Ok(mut serialized) = serde_json::to_vec(&auth) {
-            serialized.push(b'\n');
-            stream.write_all(&serialized)?;
-            stream.flush()?;
-        }
-    }
+    // One buffered reader serves the handshake and then the command thread, so
+    // nothing the dashboard sends right after the handshake can be lost in a
+    // discarded buffer.
+    let mut reader = std::io::BufReader::with_capacity(8 * 1024, stream.try_clone()?);
+
+    // Both ends prove knowledge of the shared secret before anything else is
+    // exchanged; the secret itself never crosses the wire. The short read
+    // timeout lets the handshake deadline be enforced.
+    stream.set_read_timeout(Some(Duration::from_millis(500)))?;
+    authenticate(&mut reader, &mut stream, &agent_secret)?;
+    stream.set_read_timeout(stream.steady_read_timeout())?;
 
     // Register this agent under its node_tag before config/telemetry.
     {
@@ -1496,20 +1811,31 @@ fn run_telemetry_loop(mut stream: AgentIpcStream) -> Result<(), std::io::Error> 
         stream.flush()?;
     }
 
-    let reader_stream = stream.try_clone()?;
     let response_stream = Arc::new(Mutex::new(stream.try_clone()?));
+    let closer = stream.try_clone()?;
     std::thread::spawn(move || {
-        use std::io::{BufRead, BufReader};
-        let mut reader = BufReader::new(reader_stream);
-        let mut line = String::new();
-        while let Ok(n) = reader.read_line(&mut line) {
-            if n == 0 {
-                break;
+        let mut line: Vec<u8> = Vec::with_capacity(1024);
+        loop {
+            match read_capped_line(&mut reader, &mut line, amud_protocol::MAX_LINE_BYTES) {
+                Ok(LineRead::Line) => {
+                    if let Ok(text) = std::str::from_utf8(&line) {
+                        execute_command_from_server(text, &response_stream);
+                    }
+                    line.clear();
+                }
+                Ok(LineRead::Pending) => sleep(READ_YIELD),
+                Ok(LineRead::Eof) => break,
+                Err(e) => {
+                    eprintln!("Dropping dashboard connection: {e}");
+                    break;
+                }
             }
-            execute_command_from_server(&line, &response_stream);
-            line.clear();
         }
         println!("AMUD-Agent command reader thread exiting.");
+        // An agent that can no longer hear commands must not keep streaming as
+        // if it were healthy. Closing the socket makes the telemetry loop fail
+        // and reconnect.
+        closer.shutdown();
     });
 
     // Proxmox LXC data is polled on its own slower cadence to minimize overhead.
@@ -2215,6 +2541,12 @@ fn execute_docker_action(container_name: &str, action: &str) -> (bool, Option<St
     if !std::path::Path::new("/var/run/docker.sock").exists() {
         return (false, Some("Docker Unix socket missing".to_string()));
     }
+    // The name goes into the Engine API path. Checked here as well as on the
+    // server, because the agent is the privileged side and must not rely on
+    // its peer: `x/../../images/prune` would otherwise reach another endpoint.
+    if !amud_protocol::valid_container_ref(container_name) {
+        return (false, Some("Invalid container name or ID".to_string()));
+    }
 
     let action_str = match action {
         "start" | "stop" | "restart" => action,
@@ -2502,5 +2834,170 @@ mod tests {
             12
         );
         assert_eq!(parse_config_u64(None, 5, 3, 60), 5);
+    }
+
+    fn challenge(nonce: &str, v: Option<u32>) -> ChallengeMessage {
+        ChallengeMessage {
+            challenge: Some(nonce.to_string()),
+            v,
+        }
+    }
+
+    #[test]
+    fn handshake_requires_the_dashboard_to_prove_itself() {
+        let plan = plan_handshake(
+            "s3cret",
+            &challenge("srv", Some(2)),
+            "agent-n".into(),
+            false,
+        )
+        .unwrap();
+        let HandshakePlan::Mutual {
+            proof,
+            agent_nonce,
+            expected_server_proof,
+        } = plan
+        else {
+            panic!("a version-2 challenge must use the mutual handshake");
+        };
+        assert_eq!(agent_nonce, "agent-n");
+        assert_eq!(
+            proof,
+            amud_protocol::agent_auth_proof_v2("s3cret", "srv", "agent-n")
+        );
+        assert_eq!(
+            expected_server_proof,
+            amud_protocol::server_auth_proof_v2("s3cret", "srv", "agent-n")
+        );
+        // Echoing the agent's own proof back must not pass as the server's.
+        assert_ne!(proof, expected_server_proof);
+        // A dashboard with a different secret produces a different answer.
+        assert_ne!(
+            expected_server_proof,
+            amud_protocol::server_auth_proof_v2("other", "srv", "agent-n")
+        );
+    }
+
+    #[test]
+    fn handshake_refuses_an_unverifiable_dashboard_by_default() {
+        // No version field: an old dashboard, or a stripped challenge.
+        let err = plan_handshake("s3cret", &challenge("srv", None), "n".into(), false).unwrap_err();
+        assert!(err.contains("AMUD_AGENT_ALLOW_LEGACY_SERVER"));
+        let plan = plan_handshake("s3cret", &challenge("srv", None), "n".into(), true).unwrap();
+        assert_eq!(
+            plan,
+            HandshakePlan::Legacy {
+                proof: agent_auth_proof("s3cret", "srv")
+            }
+        );
+        let empty = ChallengeMessage {
+            challenge: Some(String::new()),
+            v: Some(2),
+        };
+        assert!(plan_handshake("s3cret", &empty, "n".into(), true).is_err());
+    }
+
+    #[test]
+    fn authenticate_rejects_a_dashboard_that_cannot_answer_the_agent_nonce() {
+        use std::io::Cursor;
+        let agent_nonce_len = 64;
+        // The agent nonce is random, so a scripted peer cannot precompute the
+        // answer: every canned reply must be refused. The success path needs a
+        // real server and is covered by the end-to-end IPC check.
+        for reply in [
+            r#"{"server_auth":"deadbeef"}"#.to_string(),
+            r#"{"error":"nope"}"#.to_string(),
+            String::new(),
+        ] {
+            let script = format!("{{\"challenge\":\"srv\",\"v\":2}}\n{reply}\n");
+            let mut reader = Cursor::new(script.into_bytes());
+            let (a, _b) = std::net::TcpListener::bind("127.0.0.1:0")
+                .and_then(|l| {
+                    let addr = l.local_addr()?;
+                    let client = std::net::TcpStream::connect(addr)?;
+                    let (server, _) = l.accept()?;
+                    Ok((client, server))
+                })
+                .unwrap();
+            let mut stream = AgentIpcStream::Tcp(a);
+            let err = authenticate(&mut reader, &mut stream, "s3cret").unwrap_err();
+            assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied, "{reply}");
+        }
+        assert_eq!(random_nonce().unwrap().len(), agent_nonce_len);
+        assert_ne!(random_nonce().unwrap(), random_nonce().unwrap());
+    }
+
+    #[test]
+    fn tcp_link_policy_refuses_remote_plaintext() {
+        assert!(check_tcp_link_policy("127.0.0.1", false, false).is_ok());
+        assert!(check_tcp_link_policy("::1", false, false).is_ok());
+        assert!(check_tcp_link_policy("localhost", false, false).is_ok());
+        assert!(check_tcp_link_policy("amud.lan", true, false).is_ok());
+        assert!(check_tcp_link_policy("amud.lan", false, true).is_ok());
+        let err = check_tcp_link_policy("192.168.1.10", false, false).unwrap_err();
+        assert!(err.contains("AMUD_AGENT_TLS") && err.contains("AMUD_AGENT_ALLOW_PLAINTEXT"));
+        assert!(check_tcp_link_policy("amud.lan", false, false).is_err());
+    }
+
+    #[test]
+    fn capped_line_reader_bounds_memory_and_keeps_partial_data() {
+        use std::io::BufReader;
+        let data = b"one\ntwo\r\n";
+        let mut reader = BufReader::with_capacity(2, &data[..]);
+        let mut buf = Vec::new();
+        assert!(matches!(
+            read_capped_line(&mut reader, &mut buf, 16).unwrap(),
+            LineRead::Line
+        ));
+        assert_eq!(buf, b"one");
+        buf.clear();
+        assert!(matches!(
+            read_capped_line(&mut reader, &mut buf, 16).unwrap(),
+            LineRead::Line
+        ));
+        assert_eq!(buf, b"two");
+        buf.clear();
+        assert!(matches!(
+            read_capped_line(&mut reader, &mut buf, 16).unwrap(),
+            LineRead::Eof
+        ));
+
+        let big = vec![b'x'; 10_000];
+        let mut reader = BufReader::with_capacity(64, &big[..]);
+        let err = read_capped_line(&mut reader, &mut buf, 1000).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        assert!(buf.len() <= 1000);
+
+        // A timeout in the middle of a line reports Pending and loses nothing.
+        struct Stutter {
+            parts: Vec<Option<&'static [u8]>>,
+        }
+        impl std::io::Read for Stutter {
+            fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+                if self.parts.is_empty() {
+                    return Ok(0);
+                }
+                match self.parts.remove(0) {
+                    Some(bytes) => {
+                        out[..bytes.len()].copy_from_slice(bytes);
+                        Ok(bytes.len())
+                    }
+                    None => Err(std::io::ErrorKind::WouldBlock.into()),
+                }
+            }
+        }
+        let mut reader = BufReader::new(Stutter {
+            parts: vec![Some(b"{\"a\":"), None, Some("\"é\"}\n".as_bytes())],
+        });
+        let mut buf = Vec::new();
+        assert!(matches!(
+            read_capped_line(&mut reader, &mut buf, 64).unwrap(),
+            LineRead::Pending
+        ));
+        assert!(matches!(
+            read_capped_line(&mut reader, &mut buf, 64).unwrap(),
+            LineRead::Line
+        ));
+        assert_eq!(std::str::from_utf8(&buf).unwrap(), "{\"a\":\"é\"}");
     }
 }

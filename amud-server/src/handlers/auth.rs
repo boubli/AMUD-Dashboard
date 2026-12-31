@@ -77,8 +77,13 @@ pub async fn login_handler(
         .trim()
         .to_string();
     let password = form.get("password").cloned().unwrap_or_default();
-
-    if login_rate_limited(&state.login_attempts, &username) {
+    let client = client_ip(&headers);
+    if login_rate_limited(
+        &state.login_attempts,
+        LoginStage::Password,
+        &username,
+        &client,
+    ) {
         return Response::builder()
             .status(StatusCode::TOO_MANY_REQUESTS)
             .body(axum::body::Body::from(
@@ -115,9 +120,21 @@ pub async fn login_handler(
     };
 
     if login.success {
-        clear_failed_logins(&state.login_attempts, &username);
+        clear_failed_logins(
+            &state.login_attempts,
+            LoginStage::Password,
+            &username,
+            &client,
+        );
+        // Directory users get their own namespace so they are never mistaken
+        // for the local account of the same name.
+        let session_name = if ldap_ok {
+            crate::ldap_auth::session_username(&username)
+        } else {
+            username.clone()
+        };
         let headers_audit = headers.clone();
-        let username_audit = username.clone();
+        let username_audit = session_name.clone();
         let role_audit = login.role.clone();
         with_db(state.db.clone(), move |db| {
             record_audit_blocking(
@@ -133,7 +150,7 @@ pub async fn login_handler(
         if ldap_ok {
             return super::totp::issue_full_session(
                 &state,
-                &username,
+                &session_name,
                 &login.role,
                 login.must_change_password,
             );
@@ -156,7 +173,12 @@ pub async fn login_handler(
         // Keep missing-user and wrong-password timing closer by doing an Argon2id hash
         // even when no stored hash exists.
         let _ = hash_password(&password);
-        record_failed_login(&state.login_attempts, &username);
+        record_failed_login(
+            &state.login_attempts,
+            LoginStage::Password,
+            &username,
+            &client,
+        );
         Redirect::to("/login?error=1").into_response()
     }
 }

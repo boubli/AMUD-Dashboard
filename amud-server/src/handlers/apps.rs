@@ -445,6 +445,19 @@ pub async fn app_action_handler(
             .body(Body::from(r#"{"error":"Invalid provider or action"}"#))
             .unwrap();
     }
+    // The agent places this value in a Docker or Proxmox API path. Only a
+    // container name/ID or a numeric VMID may reach it.
+    let id_ok = match provider.as_str() {
+        "lxc" => !id.is_empty() && id.len() <= 10 && id.bytes().all(|b| b.is_ascii_digit()),
+        _ => amud_protocol::valid_container_ref(&id),
+    };
+    if !id_ok {
+        return Response::builder()
+            .status(StatusCode::BAD_REQUEST)
+            .header("Content-Type", "application/json")
+            .body(Body::from(r#"{"error":"Invalid container identifier"}"#))
+            .unwrap();
+    }
 
     let request_id = generate_session_token();
     let cmd_value = serde_json::json!({
@@ -478,14 +491,9 @@ pub async fn app_action_handler(
             .unwrap();
     }
 
-    let sent = if let Some(handle) = command_tx {
-        handle
-            .tx
-            .send(String::from_utf8_lossy(&cmd).into_owned())
-            .is_ok()
-    } else {
-        false
-    };
+    let sent = command_tx
+        .map(|handle| handle.send_line(String::from_utf8_lossy(&cmd).into_owned()))
+        .unwrap_or(false);
 
     if !sent {
         return Response::builder()
