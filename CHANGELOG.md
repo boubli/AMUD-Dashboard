@@ -14,6 +14,12 @@ All notable changes to AMUD Dashboard are documented here and on the docs site.
 - AMUD-hosted TOTP 2FA and recovery codes for local accounts (Admin required, Guest optional)
 - Self-service password reset with TOTP or an unused recovery code
 - AMUD Store v1: declarative catalog, Docker installs through the agent, admin GUI, and `amud-cli`
+- `amud-cli store verify` and `amud-cli store preflight`; the Docker image now includes the Docker CLI and Compose plugin for Store installs
+- Proxmox installer and updater ship the Store catalog and `amud-cli`
+
+### Changed
+- A node is offered for Store installs only when its agent finds Docker Compose and a valid catalog
+- Store work directory defaults to `/var/lib/amud/store`
 
 ---
 

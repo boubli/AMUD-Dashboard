@@ -1,0 +1,6 @@
+# Store manifests pin their Compose templates by SHA-256 of the exact bytes,
+# so these files must be LF on every platform (Windows checkouts included).
+store-catalog/** text eol=lf
+
+# Shell scripts run on Linux hosts and in the Alpine image.
+*.sh text eol=lf

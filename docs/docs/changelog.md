@@ -11,6 +11,10 @@ title: Changelog
 - **AMUD-hosted TOTP 2FA** — authenticator codes and one-time recovery codes for local accounts. Admin enrollment is required; Guest 2FA is optional. LDAP and OIDC stay on the identity provider’s MFA.
 - **Self-service password reset** — `/reset-password` accepts a username plus TOTP or an unused recovery code when 2FA is enabled. The CLI reset remains the last resort.
 - **AMUD Store v1** — declarative `store-catalog` manifests, Docker driver executed by `amud-agent`, admin `/store` GUI with dry-run and live logs, adopt/register separation, and `amud-cli store`.
+- **Store prerequisites are checked, not assumed** — `amud-cli store verify` validates a catalog and `amud-cli store preflight` checks a host. The Docker image carries the Docker CLI and Compose plugin, and the Proxmox installer and updater ship the catalog and `amud-cli`.
+
+### Changed
+- A node is offered for Store installs only when its agent finds Docker Compose and a valid catalog. The Store work directory defaults to `/var/lib/amud/store`.
 
 ---
 

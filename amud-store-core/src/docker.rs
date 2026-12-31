@@ -65,6 +65,32 @@ impl CommandRunner for RealCommandRunner {
     }
 }
 
+/// Default work directory on Linux hosts. It is absolute on purpose: a service
+/// started by systemd has `/` as its working directory unless told otherwise.
+#[cfg(unix)]
+pub const DEFAULT_STORE_DIR: &str = "/var/lib/amud/store";
+
+/// Where rendered Compose projects are kept: `AMUD_STORE_DIR`, or the default.
+pub fn store_dir() -> PathBuf {
+    if let Some(dir) = env::var("AMUD_STORE_DIR")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+    {
+        return PathBuf::from(dir);
+    }
+    #[cfg(unix)]
+    {
+        PathBuf::from(DEFAULT_STORE_DIR)
+    }
+    #[cfg(not(unix))]
+    {
+        let relative = PathBuf::from("data").join("store");
+        env::current_dir()
+            .map(|cwd| cwd.join(&relative))
+            .unwrap_or(relative)
+    }
+}
+
 pub struct DockerDriver {
     work_root: PathBuf,
     runner: Arc<dyn CommandRunner>,
@@ -72,13 +98,8 @@ pub struct DockerDriver {
 
 impl DockerDriver {
     pub fn from_env() -> Self {
-        let work_root = env::var("AMUD_STORE_DIR")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("data/store"));
         Self {
-            work_root,
+            work_root: store_dir(),
             runner: Arc::new(RealCommandRunner),
         }
     }

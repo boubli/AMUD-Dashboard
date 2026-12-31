@@ -19,9 +19,85 @@ fn catalog_root() -> PathBuf {
 #[test]
 fn catalog_loads_starter_manifests() {
     let catalog = load_catalog(&catalog_root()).expect("catalog");
+    assert!(
+        catalog.errors.is_empty(),
+        "shipped catalog must load cleanly: {:?}",
+        catalog.errors
+    );
     assert!(catalog.get("pihole").is_some());
     assert!(catalog.get("adguard-home").is_some());
     assert!(catalog.get("uptime-kuma").is_some());
+}
+
+/// The checksums are over exact bytes, so a CRLF checkout would break every
+/// manifest. `.gitattributes` pins the catalog to LF; this guards it.
+#[test]
+fn shipped_catalog_files_use_lf_line_endings() {
+    for entry in std::fs::read_dir(catalog_root()).unwrap().flatten() {
+        let dir = entry.path();
+        if !dir.is_dir() {
+            continue;
+        }
+        for file in std::fs::read_dir(&dir).unwrap().flatten() {
+            let bytes = std::fs::read(file.path()).unwrap();
+            assert!(
+                !bytes.contains(&b'\r'),
+                "{} contains CR; catalog files must be LF",
+                file.path().display()
+            );
+        }
+    }
+}
+
+#[test]
+fn bad_manifest_is_reported_without_hiding_good_ones() {
+    let root = std::env::temp_dir().join("amud-store-mixed-catalog");
+    let _ = std::fs::remove_dir_all(&root);
+    let good = root.join("good");
+    let bad = root.join("bad");
+    std::fs::create_dir_all(&good).unwrap();
+    std::fs::create_dir_all(&bad).unwrap();
+    let compose = "services:\n  app:\n    image: example/app:1@sha256:0000000000000000000000000000000000000000000000000000000000000000\n";
+    std::fs::write(good.join("compose.yml"), compose).unwrap();
+    std::fs::write(bad.join("compose.yml"), compose).unwrap();
+    let manifest = |id: &str, checksum: &str| {
+        format!(
+            r#"
+schema_version = 1
+id = "{id}"
+name = "{id}"
+version = "1"
+category = "Test"
+icon = ""
+description = "x"
+targets = ["docker"]
+[healthcheck]
+url = "http://127.0.0.1/"
+[integration]
+integration_type = "pihole"
+url = "http://127.0.0.1"
+[docker]
+compose = "compose.yml"
+[[sources]]
+kind = "image"
+ref = "example/app:1"
+digest = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+[[sources]]
+kind = "file"
+ref = "compose.yml"
+checksum = "{checksum}"
+"#
+        )
+    };
+    let real = crate::manifest::sha256_hex(compose.as_bytes());
+    std::fs::write(good.join("manifest.toml"), manifest("good", &real)).unwrap();
+    std::fs::write(bad.join("manifest.toml"), manifest("bad", &"f".repeat(64))).unwrap();
+
+    let catalog = load_catalog(&root).expect("directory is readable");
+    assert!(catalog.get("good").is_some());
+    assert!(catalog.get("bad").is_none());
+    assert_eq!(catalog.errors.len(), 1);
+    assert!(catalog.errors[0].contains("checksum mismatch"));
 }
 
 #[test]

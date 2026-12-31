@@ -29,11 +29,26 @@ fn nodes_payload(state: &AppState) -> Value {
                 "connected": node.connected,
                 "capabilities": node.capabilities,
                 "platform": node.platform,
-                "store": node.capabilities.iter().any(|c| c == "store" || c == "docker"),
+                "store": node.connected && node.capabilities.iter().any(|c| c == "store"),
             })
         })
         .collect();
     json!(nodes)
+}
+
+/// A node may take Store jobs only while its agent is connected and reports the
+/// `store` capability, which the agent sets after checking for the Compose
+/// plugin and a valid catalog. The Docker socket alone is not enough.
+fn node_store_error(state: &AppState, node_id: &str) -> Option<&'static str> {
+    let meta = state.nodes_meta.read().unwrap();
+    match meta.get(node_id) {
+        None => Some("Unknown node"),
+        Some(node) if !node.connected => Some("Agent not connected"),
+        Some(node) if !node.capabilities.iter().any(|c| c == "store") => Some(
+            "This node cannot run Store jobs: its agent needs Docker, the Docker Compose plugin and the Store catalog (see the agent log)",
+        ),
+        Some(_) => None,
+    }
 }
 
 pub async fn store_page_handler(
@@ -172,6 +187,12 @@ async fn enqueue_job(state: &Arc<AppState>, body: StoreBody, action: &str) -> Re
     let app_id = body.app_id.clone();
     let action_owned = action.to_string();
     let job_id = generate_session_token();
+
+    // Refuse before anything is written, so a node that cannot run the job
+    // leaves no job row and no half-made lockfile entry behind.
+    if let Some(reason) = node_store_error(state, &node_id) {
+        return api_json(StatusCode::CONFLICT, json!({ "error": reason }));
+    }
 
     let prepared = {
         let db = state.db.lock().unwrap();

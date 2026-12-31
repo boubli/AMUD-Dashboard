@@ -32,6 +32,9 @@ jobs:
       - name: cargo test
         run: cargo test --workspace --lib
 
+      - name: Verify Store catalog
+        run: cargo run --quiet -p amud-cli -- store verify
+
   docs:
     runs-on: ubuntu-latest
     steps:

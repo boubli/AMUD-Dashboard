@@ -51,7 +51,9 @@ services:
       - amud_run:/var/run/amud
       # :ro does not limit Docker API power — use AMUD_DOCKER=0 or a socket proxy for hardening
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      - ./data/store:/var/lib/amud/store
+      # Rendered Store Compose projects. A named volume is root-owned, which the
+      # agent (UID 0 with all capabilities dropped) needs in order to write here.
+      - amud_store:/var/lib/amud/store
       # Unraid / host disk mapping examples (uncomment with network_mode: host):
       # - /mnt/user:/mnt/user:ro
       # - /mnt/cache:/mnt/cache:ro
@@ -60,3 +62,5 @@ services:
 volumes:
   amud_run:
     name: amud_run
+  amud_store:
+    name: amud_store

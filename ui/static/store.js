@@ -186,10 +186,24 @@
         nodes.forEach((node) => {
             const opt = document.createElement("option");
             opt.value = node.id;
-            opt.textContent = node.id + (node.store ? " · Docker" : "");
+            opt.textContent = node.id + (node.store ? " · Store ready" : " · Store unavailable");
             select.appendChild(opt);
         });
+        const ready = nodes.find((node) => node.store);
+        if (ready) select.value = ready.id;
+        updateNodeState();
         renderCatalog();
+    }
+
+    // Installing needs an agent that reports the `store` capability (Docker,
+    // the Compose plugin and the catalog). Adopting only writes to AMUD.
+    function updateNodeState() {
+        const node = state.nodes.find((n) => n.id === selectedNode());
+        const ready = Boolean(node && node.store);
+        $("store-install").disabled = !ready;
+        $("store-install").title = ready
+            ? ""
+            : "This node cannot run Store jobs. Its agent needs Docker, the Docker Compose plugin and the Store catalog.";
     }
 
     async function loadInstalled() {
@@ -257,6 +271,7 @@
         });
     });
     $("store-search").addEventListener("input", renderCatalog);
+    $("store-node").addEventListener("change", updateNodeState);
     $("store-advanced").addEventListener("change", renderForm);
     $("store-preview").addEventListener("click", () => preview().catch((err) => logLine(String(err.message || err) + "\n")));
     $("store-install").addEventListener("click", install);

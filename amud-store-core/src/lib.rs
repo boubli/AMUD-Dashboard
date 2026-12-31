@@ -6,15 +6,17 @@ pub mod driver;
 pub mod inputs;
 pub mod local;
 pub mod manifest;
+pub mod preflight;
 pub mod proxmox;
 pub mod render;
 
 pub use catalog::{catalog_dir, load_catalog, Catalog};
-pub use docker::DockerDriver;
+pub use docker::{store_dir, DockerDriver};
 pub use driver::{driver_for, DriverStatus, InstallDriver, JobLog};
 pub use inputs::{validate_inputs, InputValues};
 pub use local::LocalBinaryDriver;
 pub use manifest::{load_manifest, Manifest};
+pub use preflight::{compose_version, docker_preflight, StorePreflight};
 pub use proxmox::ProxmoxLxcDriver;
 pub use render::{
     dry_run_plan, redact_inputs, render_integration_secret, render_integration_url, DryRunPlan,

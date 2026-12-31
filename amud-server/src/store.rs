@@ -51,6 +51,9 @@ pub(crate) fn now_secs() -> i64 {
 
 pub(crate) fn reload_catalog(conn: &Connection) -> Result<Catalog, String> {
     let catalog = load_catalog(&catalog_dir())?;
+    for err in &catalog.errors {
+        eprintln!("AMUD Store: skipped manifest: {err}");
+    }
     let loaded_at = now_secs();
     for app in &catalog.apps {
         let json = serde_json::to_string(app).unwrap_or_else(|_| "{}".into());

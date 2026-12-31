@@ -55,4 +55,4 @@ digest = "sha256:dfc42061ef48df869b8ac128ff7a5d4af021d113419ac1458995f100f870d02
 [[sources]]
 kind = "file"
 ref = "compose.yml"
-checksum = "1bbdfedcee9c5a5addb983345c8be5a660d4d46fe356c930bbc94c793129802a"
+checksum = "98488a0dcc9f25850bdc107a223447b004c096653d0395ee06b80f2f8e632851"

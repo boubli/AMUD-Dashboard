@@ -96,9 +96,22 @@ fi
 echo -e "\n  ${INFO}  Cleaning up host files..."
 
 msg_info "Removing binaries, temporary directories, and sockets"
-rm -f /usr/local/bin/amud-agent
-rm -rf /opt/amud/run /var/run/amud
+rm -f /usr/local/bin/amud-agent /usr/local/bin/amud-cli
+rm -rf /opt/amud/run /opt/amud/store-catalog /var/run/amud
+rmdir /opt/amud 2>/dev/null || true
 msg_ok "All host files and sockets cleaned up"
+
+# Store apps are ordinary Compose projects that keep running without AMUD, so
+# their project files are left in place rather than orphaning the containers.
+if [[ -d /var/lib/amud/store ]]; then
+    if [[ -n "$(ls -A /var/lib/amud/store 2>/dev/null)" ]]; then
+        echo -e "  ${INFO}  Kept /var/lib/amud/store: it holds the Compose projects of apps installed from the AMUD Store."
+        echo -e "      Their containers are still running. Remove each with 'docker compose -p amud-<app> down', then delete the directory."
+    else
+        rmdir /var/lib/amud/store 2>/dev/null || true
+        rmdir /var/lib/amud 2>/dev/null || true
+    fi
+fi
 
 echo -e "\n=============================================================="
 echo -e "  ${CM}  ${BGN}AMUD Dashboard has been completely uninstalled from host!${CL}"

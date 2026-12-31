@@ -269,7 +269,9 @@ fn agent_capabilities() -> Vec<String> {
     #[cfg(unix)]
     if docker_enabled() {
         caps.push("docker".to_string());
-        caps.push("store".to_string());
+        if store_ready() {
+            caps.push("store".to_string());
+        }
     }
     if !get_pve_api_token().is_empty()
         || pve_token_from_env().is_some()
@@ -908,6 +910,44 @@ fn docker_enabled() -> bool {
         // container controls without requiring users to set AMUD_DOCKER manually.
         _ => std::path::Path::new("/var/run/docker.sock").exists(),
     }
+}
+
+/// How long a Store preflight result is reused. Capabilities are sent with
+/// every telemetry frame, and the check spawns `docker compose version`.
+#[cfg(unix)]
+const STORE_PREFLIGHT_TTL: Duration = Duration::from_secs(300);
+
+/// Whether this node can run Store jobs: Docker is enabled, the Compose plugin
+/// answers, and a valid catalog is on disk. The reason is logged when it changes
+/// so a missing prerequisite is visible in the agent log rather than as a
+/// failed install.
+#[cfg(unix)]
+fn store_ready() -> bool {
+    static CACHE: OnceLock<Mutex<Option<(Instant, bool)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(None));
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((checked_at, ready)) = *guard {
+        if checked_at.elapsed() < STORE_PREFLIGHT_TTL {
+            return ready;
+        }
+    }
+    let previous = guard.map(|(_, ready)| ready);
+    let result = amud_store_core::docker_preflight();
+    let ready = result.is_ok();
+    if previous != Some(ready) {
+        match &result {
+            Ok(report) => println!(
+                "AMUD Store ready: docker compose {}, {} app(s) in {}, work dir {}",
+                report.compose_version,
+                report.catalog_apps,
+                report.catalog_dir.display(),
+                report.store_dir.display()
+            ),
+            Err(reason) => println!("AMUD Store disabled on this node: {reason}"),
+        }
+    }
+    *guard = Some((Instant::now(), ready));
+    ready
 }
 
 fn pve_node_name() -> String {
@@ -2005,8 +2045,13 @@ fn execute_store_job(
     job: &StoreJobRequest,
     send_log: &dyn Fn(&str),
 ) -> Result<(Option<String>, Option<String>), String> {
-    if job.driver == "docker" && !docker_enabled() {
-        return Err("Docker is not available on this node".into());
+    if job.driver == "docker" {
+        if !docker_enabled() {
+            return Err("Docker is not available on this node".into());
+        }
+        // Checked per job, not from the cached capability: the answer must be
+        // current, and the error tells the admin exactly what is missing.
+        amud_store_core::docker_preflight()?;
     }
     let catalog = amud_store_core::load_catalog(&amud_store_core::catalog_dir())?;
     let manifest = catalog

@@ -82,12 +82,18 @@ resolve_release_asset_names() {
     aarch64|arm64)
       SERVER_ASSET="amud-server-arm64"
       AGENT_ASSET="amud-agent-arm64"
+      CLI_ASSET="amud-cli-arm64"
       ;;
     *)
       SERVER_ASSET="amud-server"
       AGENT_ASSET="amud-agent"
+      CLI_ASSET="amud-cli"
       ;;
   esac
+}
+
+release_has_asset() {
+  grep -qE "[[:space:]/]${1//./\\.}$" /tmp/AMUD-SHA256SUMS
 }
 
 download_file() {
@@ -245,6 +251,17 @@ if [[ -f "/usr/local/bin/amud-agent" ]]; then
   download_file "https://github.com/${REPO}/releases/download/${LATEST_RELEASE}/${AGENT_ASSET}" "/tmp/amud-agent" "host agent release binary"
   verify_release_asset /tmp/amud-agent "${AGENT_ASSET}"
 fi
+# The Store catalog and CLI ship from the first release that includes the AMUD
+# Store. Older releases do not list them, so they are optional here; when they
+# are listed they are verified like every other asset.
+STORE_ASSETS=false
+if release_has_asset store-catalog.tar.gz && release_has_asset "${CLI_ASSET}"; then
+  download_file "https://github.com/${REPO}/releases/download/${LATEST_RELEASE}/store-catalog.tar.gz" "/tmp/store-catalog.tar.gz" "AMUD Store catalog"
+  verify_release_asset /tmp/store-catalog.tar.gz store-catalog.tar.gz
+  download_file "https://github.com/${REPO}/releases/download/${LATEST_RELEASE}/${CLI_ASSET}" "/tmp/amud-cli" "amud-cli release binary"
+  verify_release_asset /tmp/amud-cli "${CLI_ASSET}"
+  STORE_ASSETS=true
+fi
 msg_ok "Release assets downloaded and verified"
 
 CT_ID=$(pct list 2>/dev/null | awk '$3 == "amud-dashboard" || $3 == "hydrivax-amud" {print $1}' | head -n1 || true)
@@ -287,6 +304,14 @@ if [[ -n "$CT_ID" ]]; then
     exit 1
   fi
 
+  if [[ "$STORE_ASSETS" = true ]]; then
+    msg_info "Installing AMUD Store catalog inside guest"
+    pct_push_file "$CT_ID" /tmp/store-catalog.tar.gz /tmp/store-catalog.tar.gz
+    pct_exec_cmd "$CT_ID" "rm -rf /opt/amud/store-catalog && tar --no-same-owner -xzf /tmp/store-catalog.tar.gz -C /opt/amud/ && rm -f /tmp/store-catalog.tar.gz"
+    pct_exec_cmd "$CT_ID" "f=/etc/systemd/system/amud.service; grep -q '^Environment=AMUD_STORE_CATALOG=' \"\$f\" || sed -i '/^\\[Service\\]/a Environment=AMUD_STORE_CATALOG=/opt/amud/store-catalog' \"\$f\"; systemctl daemon-reload"
+    msg_ok "AMUD Store catalog updated inside guest"
+  fi
+
   msg_info "Tagging update method for audit history"
   pct exec "$CT_ID" -- bash -c 'command -v sqlite3 >/dev/null 2>&1 || apt-get install -qq -y sqlite3 >/dev/null 2>&1; sqlite3 /opt/amud/data/amud.db "INSERT OR REPLACE INTO settings (key, value) VALUES ('"'"'pending_update_method'"'"', '"'"'script'"'"');"' >/dev/null 2>&1 || true
   msg_ok "Update method flagged as script"
@@ -321,6 +346,21 @@ if [[ -f "/usr/local/bin/amud-agent" ]]; then
   install -m 755 /tmp/amud-agent /usr/local/bin/amud-agent
   msg_ok "Host agent release binary installed"
 
+  if [[ "$STORE_ASSETS" = true ]]; then
+    msg_info "Installing AMUD Store catalog and amud-cli on host"
+    install -m 755 /tmp/amud-cli /usr/local/bin/amud-cli
+    mkdir -p /opt/amud /var/lib/amud/store
+    chmod 700 /var/lib/amud/store
+    rm -rf /opt/amud/store-catalog
+    tar --no-same-owner -xzf /tmp/store-catalog.tar.gz -C /opt/amud/
+    if [[ -f "$AMUD_AGENT_SERVICE" ]]; then
+      ensure_local_systemd_env "$AMUD_AGENT_SERVICE" "AMUD_STORE_CATALOG" "/opt/amud/store-catalog"
+      ensure_local_systemd_env "$AMUD_AGENT_SERVICE" "AMUD_STORE_DIR" "/var/lib/amud/store"
+      systemctl daemon-reload
+    fi
+    msg_ok "AMUD Store catalog and amud-cli installed on host"
+  fi
+
   if [[ -n "$CT_ID" ]] && [[ -n "${AMUD_AGENT_SECRET:-}" ]]; then
     sync_agent_ipc_secret "$CT_ID" "$AMUD_AGENT_SECRET"
   elif [[ -f "$AMUD_AGENT_SERVICE" ]] && [[ -z "$(read_local_systemd_env "$AMUD_AGENT_SERVICE" AMUD_AGENT_SECRET)" ]]; then
@@ -343,7 +383,7 @@ if [[ -n "$CT_ID" ]]; then
   verify_agent_connection "$CT_ID" || true
 fi
 
-rm -f /tmp/amud-server /tmp/ui.tar.gz /tmp/amud-agent /tmp/AMUD-SHA256SUMS
+rm -f /tmp/amud-server /tmp/ui.tar.gz /tmp/amud-agent /tmp/amud-cli /tmp/store-catalog.tar.gz /tmp/AMUD-SHA256SUMS
 
 echo -e "\n=============================================================="
 echo -e "  ${CM}  ${BGN}AMUD ecosystem update completed successfully!${CL}"

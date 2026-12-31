@@ -19,13 +19,43 @@ fn run() -> Result<(), String> {
     }
     if args[0] != "store" {
         return Err(
-            "usage: amud-cli store <list|show|dry-run|install|status|upgrade|remove>".into(),
+            "usage: amud-cli store <list|verify|preflight|show|dry-run|install|status|upgrade|remove>"
+                .into(),
         );
     }
     args.remove(0);
-    let catalog = load_catalog(&catalog_dir())?;
+    if args.first().map(String::as_str) == Some("preflight") {
+        let report = amud_store_core::docker_preflight()?;
+        println!("docker compose: {}", report.compose_version);
+        println!(
+            "catalog:        {} ({} app(s))",
+            report.catalog_dir.display(),
+            report.catalog_apps
+        );
+        println!("work directory: {}", report.store_dir.display());
+        return Ok(());
+    }
+    let dir = catalog_dir();
+    let catalog = load_catalog(&dir)?;
+    for err in &catalog.errors {
+        eprintln!("warning: skipped manifest: {err}");
+    }
     let cmd = args.first().map(String::as_str).unwrap_or("list");
     match cmd {
+        "verify" => {
+            if !catalog.errors.is_empty() {
+                return Err(format!(
+                    "{} manifest(s) in {} failed validation",
+                    catalog.errors.len(),
+                    dir.display()
+                ));
+            }
+            if catalog.apps.is_empty() {
+                return Err(format!("no manifests found in {}", dir.display()));
+            }
+            println!("{} manifest(s) OK in {}", catalog.apps.len(), dir.display());
+            Ok(())
+        }
         "list" => {
             for app in &catalog.apps {
                 println!(
@@ -78,6 +108,9 @@ fn run() -> Result<(), String> {
             for command in &plan.commands {
                 println!("  {command}");
             }
+            if driver == "docker" {
+                amud_store_core::docker_preflight()?;
+            }
             if !confirm("Proceed with install? [y/N] ")? {
                 return Err("cancelled".into());
             }
@@ -108,6 +141,8 @@ fn run() -> Result<(), String> {
 fn print_help() {
     println!(
         "amud-cli store list
+amud-cli store verify
+amud-cli store preflight
 amud-cli store show <id>
 amud-cli store dry-run <id> --driver docker [--set key=value]
 amud-cli store install <id> --driver docker [--default|--advanced]

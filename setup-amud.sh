@@ -226,6 +226,22 @@ pct exec "$CT_ID" -- test -f /opt/amud/ui/static/vendor/alpine.min.js
 pct exec "$CT_ID" -- test -f /opt/amud/ui/static/vendor/lucide.min.js
 msg_ok "AMUD server binary and UI files provisioned inside guest"
 
+# 7b. AMUD Store catalog. The dashboard validates against it and the host agent
+# installs from it, so the same verified archive goes to both.
+msg_info "Provisioning AMUD Store catalog"
+amud_curl -L -sS -f -o /tmp/store-catalog.tar.gz "https://github.com/${REPO}/releases/download/${LATEST_RELEASE}/store-catalog.tar.gz"
+verify_release_asset /tmp/store-catalog.tar.gz store-catalog.tar.gz
+pct push "$CT_ID" /tmp/store-catalog.tar.gz /tmp/store-catalog.tar.gz >/dev/null
+pct exec "$CT_ID" -- tar --no-same-owner -xzf /tmp/store-catalog.tar.gz -C /opt/amud/
+pct exec "$CT_ID" -- rm -f /tmp/store-catalog.tar.gz
+pct exec "$CT_ID" -- test -d /opt/amud/store-catalog
+mkdir -p /opt/amud /var/lib/amud/store
+chmod 700 /var/lib/amud/store
+rm -rf /opt/amud/store-catalog
+tar --no-same-owner -xzf /tmp/store-catalog.tar.gz -C /opt/amud/
+rm -f /tmp/store-catalog.tar.gz
+msg_ok "AMUD Store catalog provisioned in guest and on host"
+
 # 8. Configure Systemd Service inside Guest
 msg_info "Configuring amud systemd daemon inside LXC guest"
 pct exec "$CT_ID" -- bash -c "cat << 'EOF' > /etc/systemd/system/amud.service
@@ -245,6 +261,7 @@ Environment=DB_PATH=/opt/amud/data/amud.db
 Environment=AMUD_SOCKET_PATH=/opt/amud/run/amud.sock
 Environment=AMUD_AGENT_SECRET=${AMUD_AGENT_SECRET}
 Environment=AMUD_ENABLE_PROXMOX=true
+Environment=AMUD_STORE_CATALOG=/opt/amud/store-catalog
 
 [Install]
 WantedBy=multi-user.target
@@ -276,8 +293,11 @@ msg_info "Installing amud-agent on Proxmox host"
 amud_curl -L -sS -f -o /tmp/amud-agent "https://github.com/${REPO}/releases/download/${LATEST_RELEASE}/amud-agent"
 verify_release_asset /tmp/amud-agent amud-agent
 install -m 755 /tmp/amud-agent /usr/local/bin/amud-agent
-rm -f /tmp/amud-agent /tmp/amud-SHA256SUMS
-msg_ok "amud-agent binary installed on host"
+amud_curl -L -sS -f -o /tmp/amud-cli "https://github.com/${REPO}/releases/download/${LATEST_RELEASE}/amud-cli"
+verify_release_asset /tmp/amud-cli amud-cli
+install -m 755 /tmp/amud-cli /usr/local/bin/amud-cli
+rm -f /tmp/amud-agent /tmp/amud-cli /tmp/amud-SHA256SUMS
+msg_ok "amud-agent and amud-cli binaries installed on host"
 
 msg_info "Installing amud-agent systemd service on Proxmox host"
 cat << EOF > /etc/systemd/system/amud-agent.service
@@ -292,6 +312,8 @@ Restart=always
 RestartSec=5
 Environment=AMUD_SOCKET_PATH=/opt/amud/run/amud.sock
 Environment=AMUD_AGENT_SECRET=${AMUD_AGENT_SECRET}
+Environment=AMUD_STORE_CATALOG=/opt/amud/store-catalog
+Environment=AMUD_STORE_DIR=/var/lib/amud/store
 
 [Install]
 WantedBy=multi-user.target
@@ -300,6 +322,15 @@ EOF
 systemctl daemon-reload
 systemctl enable --now amud-agent
 msg_ok "Host telemetry agent is running and streaming metrics"
+
+# The Store's Docker driver needs Docker with the Compose v2 plugin on this
+# host. Proxmox does not ship it, so report the state instead of assuming.
+if AMUD_STORE_CATALOG=/opt/amud/store-catalog AMUD_STORE_DIR=/var/lib/amud/store \
+    /usr/local/bin/amud-cli store preflight >/dev/null 2>&1; then
+  msg_ok "AMUD Store is ready on this host (Docker Compose found)"
+else
+  msg_warn "AMUD Store installs are disabled on this host: Docker with the Compose plugin was not found. Adopting existing services still works. Check later with: amud-cli store preflight"
+fi
 
 # 10. Extract Guest IP & Output Completion Diagnostics
 CT_IP_ADDR=$(pct exec "$CT_ID" -- hostname -I | awk "$AWK_FIRST_FIELD")

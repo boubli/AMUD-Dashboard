@@ -41,20 +41,28 @@ RUN mkdir -p /out/data /out/bin && \
       amd64) \
         cp target/x86_64-unknown-linux-musl/release/amud-server /out/bin/amud-server; \
         cp target/x86_64-unknown-linux-musl/release/amud-agent /out/bin/amud-agent; \
+        cp target/x86_64-unknown-linux-musl/release/amud-cli /out/bin/amud-cli; \
         ;; \
       arm64) \
         cp target/aarch64-unknown-linux-musl/release/amud-server /out/bin/amud-server; \
         cp target/aarch64-unknown-linux-musl/release/amud-agent /out/bin/amud-agent; \
+        cp target/aarch64-unknown-linux-musl/release/amud-cli /out/bin/amud-cli; \
         ;; \
     esac
 
 # Runtime: dashboard runs as UID 99 (Unraid nobody); agent overrides with --user 0 for docker.sock.
 FROM alpine:3.20
 
+# The agent's Store driver runs `docker compose` against the mounted host
+# socket, so the image carries the Docker CLI and the Compose v2 plugin (the
+# daemon is not installed). The dashboard process never uses them.
+RUN apk add --no-cache docker-cli docker-cli-compose
+
 WORKDIR /app
 
 COPY --from=builder /out/bin/amud-server /app/amud-server
 COPY --from=builder /out/bin/amud-agent /app/amud-agent
+COPY --from=builder /out/bin/amud-cli /app/amud-cli
 COPY --from=builder /usr/src/amud/ui /app/ui
 COPY --from=builder /usr/src/amud/store-catalog /app/store-catalog
 COPY --from=builder /out/data /app/data
