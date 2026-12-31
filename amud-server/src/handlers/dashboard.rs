@@ -1999,6 +1999,9 @@ fn render_auth_buttons(
         format!(
             r#"
             {}
+            <a href="/account/security" class="glass-panel topbar-action">
+                <i data-lucide="smartphone"></i> Account security
+            </a>
             <form action="/logout" method="POST" style="margin:0; display:inline-flex;">
                 <input type="hidden" name="csrf_token" value="{}">
                 <button type="submit" class="glass-panel topbar-action">

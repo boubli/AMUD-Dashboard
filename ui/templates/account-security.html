@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="{{ui_language}}" data-theme="{{theme_mode}}" data-theme-id="{{active_theme_id}}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>{{app_name}} - {{t:Account security}}</title>
+    <link rel="icon" href="{{favicon_url}}" type="{{favicon_type}}">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="{{accent_color}}">
+    <link rel="stylesheet" href="/static/style.css?v={{app_version}}">
+    <script id="amud-theme-config" type="application/json">{{theme_scheduler_config}}</script>
+    <script src="/static/theme-scheduler.js"></script>
+    <!-- I18N_CONFIG -->
+    <script src="/static/i18n.js?v={{app_version}}"></script>
+    <script src="/static/theme-engine.js?v={{app_version}}"></script>
+    <style>
+        :root { /* ROOT_CSS */ }
+        body.login-page { display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 1.5rem; position: relative; }
+        .login-shell { position: relative; z-index: 10; max-width: 480px; width: 100%; }
+        .recovery-list { font-family: monospace; }
+        .totp-qr { display: flex; justify-content: center; background: #fff; padding: 0.75rem; border-radius: 8px; }
+    </style>
+    <style id="amud-custom-css">{{custom_css}}</style>
+</head>
+<body data-theme-id="{{active_theme_id}}" class="login-page theme-{{active_theme_id}} {{video_bg_class}}">
+    {{video_bg_element}}
+    <div class="login-shell">
+        <div class="glass-panel" style="padding: 2rem; display: flex; flex-direction: column; gap: 1.25rem;">
+            <h2 style="font-family: 'Space Grotesk', sans-serif; font-size: 1.35rem; font-weight: 700; text-align:center;">{{t:Account security}}</h2>
+            <p id="totp-status" style="font-size:0.85rem; color: var(--text-secondary); text-align:center;">{{t:Loading…}}</p>
+            <div id="totp-setup" style="display:none; flex-direction:column; gap:0.75rem;">
+                <div class="totp-qr" id="totp-qr"></div>
+                <p id="totp-secret" class="totp-secret" style="font-family:monospace; text-align:center; word-break:break-all;"></p>
+                <input type="text" id="totp-confirm-code" class="form-control" placeholder="{{t:Authentication code}}">
+                <button type="button" class="btn btn-primary" id="totp-confirm-btn">{{t:Confirm and enable}}</button>
+            </div>
+            <ul id="totp-recovery" class="recovery-list" style="display:none;"></ul>
+            <div id="totp-actions" style="display:none; flex-direction:column; gap:0.75rem;">
+                <input type="password" id="totp-password" class="form-control" placeholder="{{t:Password}}">
+                <input type="text" id="totp-code" class="form-control" placeholder="{{t:Authentication or recovery code}}">
+                <button type="button" class="btn btn-secondary" id="totp-regen-btn">{{t:Regenerate recovery codes}}</button>
+                <button type="button" class="btn btn-secondary" id="totp-rotate-btn" style="display:none;">{{t:Rotate authenticator secret}}</button>
+                <button type="button" class="btn btn-secondary" id="totp-disable-btn" style="display:none;">{{t:Disable two-factor authentication}}</button>
+            </div>
+            <p id="totp-msg" style="display:none; font-size:0.85rem; text-align:center;"></p>
+            <a href="/" style="text-align:center; font-size:0.8rem; color: var(--text-secondary); text-decoration:none;">{{t:Return to Dashboard}}</a>
+        </div>
+    </div>
+    <script nonce="{{csp_nonce}}">
+        const csrf = {{csrf_json}};
+        function headers() {
+            return { 'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRF-Token': csrf };
+        }
+        function showMsg(text, ok) {
+            const el = document.getElementById('totp-msg');
+            el.style.display = 'block';
+            el.style.color = ok ? 'var(--success)' : 'var(--danger)';
+            el.textContent = text;
+        }
+        async function loadStatus() {
+            const res = await fetch('/api/2fa/status');
+            const data = await res.json();
+            const status = document.getElementById('totp-status');
+            const setup = document.getElementById('totp-setup');
+            const actions = document.getElementById('totp-actions');
+            if (data.enabled) {
+                status.textContent = data.role === 'Admin'
+                    ? '{{t:Two-factor authentication is required for Admin accounts.}}'
+                    : '{{t:Two-factor authentication is enabled.}}';
+                actions.style.display = 'flex';
+                document.getElementById('totp-disable-btn').style.display = data.role === 'Admin' ? 'none' : 'block';
+                document.getElementById('totp-rotate-btn').style.display = data.role === 'Admin' ? 'block' : 'none';
+            } else {
+                status.textContent = data.role === 'Admin'
+                    ? '{{t:Admin accounts must enable two-factor authentication.}}'
+                    : '{{t:Two-factor authentication is optional for Guest accounts.}}';
+                const start = await fetch('/api/2fa/setup/start', { method: 'POST', headers: headers(), body: 'csrf_token=' + encodeURIComponent(csrf) });
+                const started = await start.json();
+                if (started.qr_svg) {
+                    setup.style.display = 'flex';
+                    document.getElementById('totp-qr').innerHTML = started.qr_svg;
+                    document.getElementById('totp-secret').textContent = started.secret || '';
+                } else {
+                    showMsg(started.error || '{{t:Could not start two-factor setup.}}', false);
+                }
+            }
+        }
+        document.getElementById('totp-confirm-btn').onclick = async () => {
+            const code = document.getElementById('totp-confirm-code').value;
+            const body = new URLSearchParams({ csrf_token: csrf, code });
+            const res = await fetch('/api/2fa/setup/confirm', { method: 'POST', headers: headers(), body });
+            const data = await res.json();
+            if (!res.ok) { showMsg(data.error || '{{t:Invalid code}}', false); return; }
+            document.getElementById('totp-setup').style.display = 'none';
+            const list = document.getElementById('totp-recovery');
+            list.style.display = 'block';
+            list.innerHTML = (data.recovery_codes || []).map(c => '<li>' + c + '</li>').join('');
+            showMsg('{{t:Save these recovery codes now. They are shown only once.}}', true);
+            loadStatus();
+        };
+        async function postAction(url) {
+            const body = new URLSearchParams({
+                csrf_token: csrf,
+                password: document.getElementById('totp-password').value,
+                code: document.getElementById('totp-code').value
+            });
+            const res = await fetch(url, { method: 'POST', headers: headers(), body });
+            const data = await res.json();
+            if (!res.ok) { showMsg(data.error || '{{t:Invalid code}}', false); return null; }
+            return data;
+        }
+        document.getElementById('totp-regen-btn').onclick = async () => {
+            const data = await postAction('/api/2fa/recovery/regenerate');
+            if (!data) return;
+            const list = document.getElementById('totp-recovery');
+            list.style.display = 'block';
+            list.innerHTML = (data.recovery_codes || []).map(c => '<li>' + c + '</li>').join('');
+            showMsg('{{t:Save these recovery codes now. They are shown only once.}}', true);
+        };
+        document.getElementById('totp-disable-btn').onclick = async () => {
+            const data = await postAction('/api/2fa/disable');
+            if (data) { showMsg('{{t:Two-factor authentication disabled.}}', true); location.reload(); }
+        };
+        document.getElementById('totp-rotate-btn').onclick = async () => {
+            const data = await postAction('/api/2fa/rotate');
+            if (!data) return;
+            document.getElementById('totp-actions').style.display = 'none';
+            document.getElementById('totp-setup').style.display = 'flex';
+            document.getElementById('totp-qr').innerHTML = data.qr_svg || '';
+            document.getElementById('totp-secret').textContent = data.secret || '';
+            showMsg('{{t:Scan the new QR code, then confirm with a current authenticator code.}}', true);
+        };
+        loadStatus();
+    </script>
+</body>
+</html>

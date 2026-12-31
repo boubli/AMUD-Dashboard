@@ -116,13 +116,13 @@ pub async fn login_handler(
 
     if login.success {
         clear_failed_logins(&state.login_attempts, &username);
-        let headers = headers.clone();
+        let headers_audit = headers.clone();
         let username_audit = username.clone();
         let role_audit = login.role.clone();
         with_db(state.db.clone(), move |db| {
             record_audit_blocking(
                 db,
-                &headers,
+                &headers_audit,
                 &username_audit,
                 "login",
                 &username_audit,
@@ -130,33 +130,28 @@ pub async fn login_handler(
             );
         })
         .await;
-        let role = login.role;
-        let token = generate_session_token();
-        let csrf_token = generate_session_token();
-
-        state.sessions.write().unwrap().insert(
-            token.clone(),
-            Session {
-                username: username.clone(),
-                role: role.clone(),
-                expires_at_epoch: now_epoch_secs() + 86_400,
-                csrf_token,
-            },
-        );
-
-        let cookie = session_cookie(&token);
-        let redirect_to = if login.must_change_password && role == "Admin" {
-            "/admin/settings"
-        } else {
-            "/"
-        };
-
-        Response::builder()
-            .status(StatusCode::SEE_OTHER)
-            .header(header::SET_COOKIE, cookie)
-            .header(header::LOCATION, redirect_to)
-            .body(axum::body::Body::empty())
-            .unwrap()
+        if ldap_ok {
+            return super::totp::issue_full_session(
+                &state,
+                &username,
+                &login.role,
+                login.must_change_password,
+            );
+        }
+        let username_totp = username.clone();
+        let totp_enabled = with_db(state.db.clone(), move |db| {
+            crate::totp::load_totp_user(db, &username_totp)
+                .map(|u| u.totp_enabled)
+                .unwrap_or(false)
+        })
+        .await;
+        super::totp::gate_local_login(
+            &state,
+            &username,
+            &login.role,
+            login.must_change_password,
+            totp_enabled,
+        )
     } else {
         // Keep missing-user and wrong-password timing closer by doing an Argon2id hash
         // even when no stored hash exists.

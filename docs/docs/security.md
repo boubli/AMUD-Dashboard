@@ -20,6 +20,32 @@ After an emergency CLI password reset using a SHA-256 hash, sign in once and cha
 
 ---
 
+## Two-factor authentication (TOTP)
+
+Local AMUD accounts can use **TOTP** (authenticator app, 6 digits, 30-second step) plus **10 one-time recovery codes**. AMUD hosts this itself: there is no email, SMS, or third-party identity provider for 2FA.
+
+| Account | Policy |
+|---------|--------|
+| **Admin** | Must enroll TOTP after the password is accepted. A dashboard session is issued only after enrollment or a successful 2FA challenge. Admin cannot turn 2FA off. |
+| **Guest** | 2FA is optional. Enable, disable, or regenerate recovery codes at `/account/security`. |
+| **LDAP / OIDC** | Unchanged. MFA stays with the identity provider. AMUD does not apply local TOTP to those logins. |
+
+TOTP secrets are encrypted at rest with the same key as integration secrets (`AMUD_SECRETS_KEY` or `data/.amud-secrets-key`). Recovery codes are stored as Argon2id hashes and are single-use.
+
+After the password step, AMUD sets a short-lived HttpOnly `amud_2fa` cookie (5 minutes). That cookie is **not** a dashboard session. Failed TOTP or recovery attempts share the existing per-username login rate limit (5 / 5 minutes) plus the IP limit.
+
+### Self-service password reset
+
+Open **Forgot password?** on the sign-in page (`/reset-password`). Reset requires the username plus a current TOTP code **or** an unused recovery code, and only when that local account has TOTP enabled.
+
+If 2FA was never enabled, or the authenticator and recovery codes are both gone, self-service reset is refused. Use the [CLI password reset](./troubleshooting.md#reset-or-change-the-admin-password-from-cli). Failed reset attempts use a generic “Invalid username or code” response so the form does not confirm whether a username exists.
+
+A successful reset writes a new Argon2id hash, consumes a recovery code when one was used, and revokes existing sessions for that user.
+
+Back up `.amud-secrets-key` with `amud.db`. Restoring the database without the matching key leaves encrypted TOTP secrets unreadable, so enrolled users cannot complete 2FA until they reset via CLI or re-enroll after TOTP is cleared.
+
+---
+
 ## Sessions and cookies
 
 | Setting | Behavior |

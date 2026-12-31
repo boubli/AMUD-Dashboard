@@ -183,6 +183,8 @@ Posters are proxied through the AMUD server so the media server URL and API key 
 | **Argon2id passwords** | Legacy SHA-256 hashes rehashed on login |
 | **Bootstrap admin** | Random one-time password printed on first boot |
 | **Sessions** | 24h HttpOnly cookies, CSRF tokens, login rate limiting |
+| **TOTP 2FA** | Self-hosted authenticator codes and recovery codes. Required for local Admin accounts; optional for local Guest accounts. LDAP/OIDC keep IdP MFA. |
+| **Password reset** | `/reset-password` with username + TOTP or unused recovery code. CLI remains the last resort. |
 | **OIDC SSO** | OpenID Connect login with configurable issuer, client, redirect |
 | **LDAP** | Optional bind authentication for homelab directories |
 | **API tokens** | Scoped Bearer tokens (`read:apps`, `read:status`, `read:telemetry`, `read:integrations`, `write:webhooks`, …) for automation |
@@ -216,7 +218,7 @@ Dedicated **Settings → Wake-on-LAN** device list (decoupled from app cards). S
 | Import `amud.db` | Validates SQLite header, creates `.bak`, restarts process |
 | Backup reminder | Optional banner when last export is older than configured days |
 
-Back up `.amud-secrets-key` alongside the database when using encrypted integration tokens.
+Back up `.amud-secrets-key` alongside the database when using encrypted integration tokens or TOTP 2FA. Restore needs the matching key to decrypt stored authenticator secrets.
 
 ---
 

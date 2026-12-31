@@ -883,6 +883,7 @@ pub(crate) fn delete_user_by_id(
             return Err(DeleteUserError::LastAdmin);
         }
     }
+    crate::totp::delete_recovery_codes_for_user(db, id);
     if db
         .execute("DELETE FROM users WHERE id = ?", params![id])
         .is_err()

@@ -474,6 +474,10 @@ WebSocket connection to 'wss://amud.yourdomain.com/ws' failed: Error during WebS
 
 Use this when you cannot log in to the AMUD UI after an upgrade, browser session reset, or credential mistake.
 
+If the local account has TOTP enabled, try **Forgot password?** on the sign-in page first: username plus a current authenticator code or an unused recovery code. Self-service reset is refused when 2FA was never enabled, or when both the authenticator and recovery codes are gone. The CLI procedure below remains the last resort.
+
+Keep `data/.amud-secrets-key` with database backups. Without that key, restored TOTP secrets cannot be decrypted.
+
 ### See Existing Users
 
 Run on the Proxmox host:

@@ -227,6 +227,43 @@ pub(crate) fn session_cookie(token: &str) -> String {
     )
 }
 
+pub(crate) fn pending_2fa_cookie(token: &str) -> String {
+    let secure = if std::env::var("AMUD_SECURE_COOKIES").ok().as_deref() == Some("1") {
+        "; Secure"
+    } else {
+        ""
+    };
+    format!(
+        "amud_2fa={}; Path=/; Max-Age=300; HttpOnly; SameSite=Strict{}",
+        token, secure
+    )
+}
+
+pub(crate) fn expired_pending_2fa_cookie() -> String {
+    let secure = if std::env::var("AMUD_SECURE_COOKIES").ok().as_deref() == Some("1") {
+        "; Secure"
+    } else {
+        ""
+    };
+    format!(
+        "amud_2fa=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict{}",
+        secure
+    )
+}
+
+pub(crate) fn pending_2fa_token(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get("cookie")
+        .and_then(|c| c.to_str().ok())
+        .and_then(|cookie_str| {
+            cookie_str.split(';').map(|s| s.trim()).find_map(|s| {
+                s.strip_prefix("amud_2fa=")
+                    .map(|v| v.to_string())
+                    .filter(|v| !v.is_empty())
+            })
+        })
+}
+
 pub(crate) fn expired_session_cookie() -> String {
     let secure = if std::env::var("AMUD_SECURE_COOKIES").ok().as_deref() == Some("1") {
         "; Secure"
@@ -295,6 +332,21 @@ pub(crate) fn start_session_cleanup(sessions: Arc<RwLock<HashMap<String, Session
                 .write()
                 .unwrap()
                 .retain(|_, session| session.expires_at_epoch > now);
+        }
+    });
+}
+
+pub(crate) fn start_pending_2fa_cleanup(
+    pending: Arc<RwLock<HashMap<String, crate::models::PendingAuth>>>,
+) {
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            let now = now_epoch_secs();
+            pending
+                .write()
+                .unwrap()
+                .retain(|_, auth| auth.expires_at_epoch > now);
         }
     });
 }

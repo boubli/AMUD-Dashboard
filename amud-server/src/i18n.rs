@@ -101,6 +101,16 @@ mod tests {
         assert!(html.contains("Revenir au tableau de bord comme invité"));
         assert!(!html.contains("{{t:"));
         assert!(!html.contains(">Sign In<"));
+        assert!(html.contains("Mot de passe oublié"));
+        for template in [
+            include_str!("../../ui/templates/login-2fa.html"),
+            include_str!("../../ui/templates/login-2fa-setup.html"),
+            include_str!("../../ui/templates/reset-password.html"),
+            include_str!("../../ui/templates/account-security.html"),
+        ] {
+            let translated = render_template(template, "fr");
+            assert!(!translated.contains("{{t:"));
+        }
     }
 
     #[test]

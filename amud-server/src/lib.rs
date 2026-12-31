@@ -31,6 +31,7 @@ pub mod settings;
 pub mod smart_home;
 pub mod telemetry_broadcast;
 pub mod templates;
+pub mod totp;
 pub mod webhooks;
 
 #[cfg(feature = "integration-tests")]
@@ -280,6 +281,7 @@ pub async fn run() {
         [],
     )
     .unwrap();
+    crate::totp::ensure_totp_schema(&conn);
 
     conn.execute(
         "CREATE TABLE IF NOT EXISTS settings (
@@ -508,6 +510,7 @@ pub async fn run() {
     let state = Arc::new(AppState {
         db: shared_db.clone(),
         sessions: sessions.clone(),
+        pending_2fa: Arc::new(RwLock::new(HashMap::new())),
         latest_telemetry: latest_telemetry.clone(),
         telemetry_by_node: telemetry_by_node.clone(),
         agent_connected: agent_connected.clone(),
@@ -545,6 +548,7 @@ pub async fn run() {
     start_telemetry_broadcaster(state.clone());
     start_agent_listener(state.clone());
     start_session_cleanup(sessions.clone());
+    crate::auth::start_pending_2fa_cleanup(state.pending_2fa.clone());
     start_action_results_cleanup(action_results.clone());
     start_integration_coordinator(state.clone());
     tokio::spawn(start_ha_polling(state.clone()));
@@ -572,6 +576,23 @@ pub fn build_app_router(state: Arc<AppState>) -> Router {
         .route("/embed/:app_id", get(embed_app_handler))
         .route("/s/:token", get(share_link_handler))
         .route("/login", get(login_page).post(login_handler))
+        .route("/login/2fa", get(login_2fa_page).post(login_2fa_handler))
+        .route(
+            "/login/2fa/setup",
+            get(login_2fa_setup_page).post(login_2fa_setup_handler),
+        )
+        .route("/login/2fa/setup/complete", post(login_2fa_setup_complete))
+        .route(
+            "/reset-password",
+            get(reset_password_page).post(reset_password_handler),
+        )
+        .route("/account/security", get(account_security_page))
+        .route("/api/2fa/status", get(totp_status_handler))
+        .route("/api/2fa/setup/start", post(totp_setup_start_handler))
+        .route("/api/2fa/setup/confirm", post(totp_setup_confirm_handler))
+        .route("/api/2fa/disable", post(totp_disable_handler))
+        .route("/api/2fa/rotate", post(totp_rotate_handler))
+        .route("/api/2fa/recovery/regenerate", post(totp_recovery_regen_handler))
         .route("/auth/oidc/login", get(oidc_login_handler))
         .route("/auth/oidc/callback", get(oidc_callback_handler))
         .route("/logout", post(logout_handler))

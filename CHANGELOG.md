@@ -8,6 +8,14 @@ All notable changes to AMUD Dashboard are documented here and on the docs site.
 
 ---
 
+## Unreleased
+
+### Added
+- AMUD-hosted TOTP 2FA and recovery codes for local accounts (Admin required, Guest optional)
+- Self-service password reset with TOTP or an unused recovery code
+
+---
+
 ## [1.9.8](https://github.com/boubli/AMUD-Dashboard/releases/tag/v1.9.8) — 2026-12-12
 
 Lockfile security patch for serde_json; drop the dedicated Security audit workflow.

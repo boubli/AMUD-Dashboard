@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="{{ui_language}}" data-theme="{{theme_mode}}" data-theme-id="{{active_theme_id}}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>{{app_name}} - {{t:Two-factor authentication}}</title>
+    <link rel="icon" href="{{favicon_url}}" type="{{favicon_type}}">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="{{accent_color}}">
+    <link rel="apple-touch-icon" href="{{apple_touch_icon_url}}">
+    <link rel="stylesheet" href="/static/style.css?v={{app_version}}">
+    <script id="amud-theme-config" type="application/json">{{theme_scheduler_config}}</script>
+    <script src="/static/theme-scheduler.js"></script>
+    <!-- I18N_CONFIG -->
+    <script src="/static/i18n.js?v={{app_version}}"></script>
+    <script src="/static/theme-engine.js?v={{app_version}}"></script>
+    <style>
+        :root { /* ROOT_CSS */ }
+        body.login-page { display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 1.5rem; position: relative; }
+        .login-shell { position: relative; z-index: 10; max-width: 400px; width: 100%; }
+        .login-brand-logo { width: 3.5rem; height: 3.5rem; margin-bottom: 0.5rem; }
+    </style>
+    <style id="amud-custom-css">{{custom_css}}</style>
+    <script src="/static/vendor/lucide.min.js"></script>
+</head>
+<body data-theme-id="{{active_theme_id}}" class="login-page theme-{{active_theme_id}} {{video_bg_class}}">
+    {{video_bg_element}}
+    <div class="login-shell">
+        <div class="glass-panel" style="padding: 2rem; display: flex; flex-direction: column; gap: 1.5rem;">
+            <div style="text-align: center; display: flex; flex-direction: column; align-items: center; gap: 0.5rem;">
+                <div class="brand-logo login-brand-logo">{{if app_logo}}<img src="{{app_logo}}" alt="{{app_name}}" class="brand-logo-img">{{end}}</div>
+                <h2 style="font-family: 'Space Grotesk', sans-serif; font-size: 1.35rem; font-weight: 700;">{{t:Two-factor authentication}}</h2>
+                <p style="font-size: 0.8rem; color: var(--text-secondary);">{{t:Enter the 6-digit code from your authenticator app, or a recovery code.}}</p>
+            </div>
+            <form action="/login/2fa" method="POST" style="display: flex; flex-direction: column; gap: 1.25rem;">
+                <div id="error-message" style="display: {{error_display}}; background: #991b1b; color: #ffffff; padding: 0.75rem; border-radius: 8px; font-size: 0.85rem; text-align: center; border: 1px solid #b91c1c;">
+                    {{t:Invalid code}}
+                </div>
+                <div class="form-group">
+                    <label for="code">{{t:Authentication code}}</label>
+                    <input type="text" id="code" name="code" class="form-control" placeholder="123456" autocomplete="one-time-code" required>
+                </div>
+                <button type="submit" class="btn btn-primary" style="width: 100%;">{{t:Verify}}</button>
+                <a href="/login" style="text-align: center; font-size: 0.8rem; color: var(--text-secondary); text-decoration: none;">{{t:Back to Sign In}}</a>
+            </form>
+        </div>
+    </div>
+</body>
+</html>

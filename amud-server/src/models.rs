@@ -81,6 +81,16 @@ pub struct Session {
     pub csrf_token: String,
 }
 
+#[derive(Clone)]
+pub struct PendingAuth {
+    pub username: String,
+    pub role: String,
+    pub must_change_password: bool,
+    pub expires_at_epoch: u64,
+    pub setup: bool,
+    pub recovery_codes: Vec<String>,
+}
+
 pub(crate) use amud_protocol::{AgentTelemetry, LxcContainer, NetworkTelemetry};
 
 #[derive(Serialize, Clone, Default)]
@@ -174,6 +184,7 @@ pub struct Webhook {
 pub struct AppState {
     pub db: Arc<Mutex<Connection>>,
     pub sessions: Arc<RwLock<HashMap<String, Session>>>,
+    pub pending_2fa: Arc<RwLock<HashMap<String, PendingAuth>>>,
     pub latest_telemetry: Arc<RwLock<AgentTelemetry>>,
     pub telemetry_by_node: Arc<RwLock<HashMap<String, AgentTelemetry>>>,
     pub agent_connected: Arc<RwLock<bool>>,

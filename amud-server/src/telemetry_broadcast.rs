@@ -246,6 +246,7 @@ mod tests {
                 rusqlite::Connection::open_in_memory().expect("in-memory db"),
             )),
             sessions: Arc::new(RwLock::new(HashMap::new())),
+            pending_2fa: Arc::new(RwLock::new(HashMap::new())),
             latest_telemetry: Arc::new(RwLock::new(system)),
             telemetry_by_node: Arc::new(RwLock::new(HashMap::new())),
             agent_connected: Arc::new(RwLock::new(true)),

@@ -1638,6 +1638,12 @@ AMUD_PLATFORM=unraid
                 </div>
 
                 <div class="settings-block" style="margin-top:1.5rem;">
+                    <h3><i data-lucide="smartphone" style="color:var(--accent-color);"></i> {{t:Two-factor authentication}}</h3>
+                    <p style="font-size:0.85rem; color:var(--text-secondary);">{{t:Admin accounts must keep TOTP enabled. Manage the authenticator app and recovery codes on the account security page.}}</p>
+                    <a href="/account/security" class="btn btn-secondary" style="display:inline-block; text-decoration:none; margin-top:0.75rem;">{{t:Manage two-factor authentication}}</a>
+                </div>
+
+                <div class="settings-block" style="margin-top:1.5rem;">
                     <h3><i data-lucide="key" style="color:var(--accent-color);"></i> OIDC / SSO</h3>
                     <div class="form-group">
                         <label for="setting-oidc-enabled">Enable OIDC login</label>

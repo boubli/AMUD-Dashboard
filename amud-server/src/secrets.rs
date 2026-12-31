@@ -207,7 +207,7 @@ mod tests {
 
     #[test]
     fn secrets_at_rest_roundtrip_and_legacy() {
-        init_secrets_key("data/test-amud.db").unwrap();
+        let _ = init_secrets_key("data/test-amud.db");
         let plain = "PVEAPIToken=root@pam!token=abc123";
         let enc = encrypt_value(plain).unwrap();
         assert!(enc.starts_with(ENC_PREFIX));

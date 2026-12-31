@@ -7,6 +7,10 @@ title: Changelog
 
 ## Unreleased
 
+### Added
+- **AMUD-hosted TOTP 2FA** — authenticator codes and one-time recovery codes for local accounts. Admin enrollment is required; Guest 2FA is optional. LDAP and OIDC stay on the identity provider’s MFA.
+- **Self-service password reset** — `/reset-password` accepts a username plus TOTP or an unused recovery code when 2FA is enabled. The CLI reset remains the last resort.
+
 ---
 
 ## v1.9.8 — serde_json lockfile security patch
