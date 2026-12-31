@@ -31,6 +31,9 @@ pub async fn activity_viewport_handler(
         )
             .into_response();
     }
+    if !validate_csrf(&headers, &state.sessions, None) {
+        return csrf_forbidden_response().into_response();
+    }
     if is_deep_idle(&state) {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -54,6 +57,9 @@ pub async fn activity_presence_handler(
             Json(serde_json::json!({ "error": "unauthorized" })),
         )
             .into_response();
+    }
+    if !validate_csrf(&headers, &state.sessions, None) {
+        return csrf_forbidden_response().into_response();
     }
     if body.active {
         signal_gui_session_start(&state);

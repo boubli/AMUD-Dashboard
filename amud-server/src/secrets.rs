@@ -128,11 +128,11 @@ fn derive_key_material(raw: &str) -> Result<[u8; 32], String> {
     Ok(key)
 }
 
-pub(crate) fn encrypt_setting_for_db(key: &str, value: &str) -> String {
+pub(crate) fn encrypt_setting_for_db(key: &str, value: &str) -> Result<String, String> {
     if value.is_empty() || !encrypted_setting_key(key) {
-        return value.to_string();
+        return Ok(value.to_string());
     }
-    encrypt_value(value).unwrap_or_else(|_| value.to_string())
+    encrypt_value(value).map_err(|_| format!("could not encrypt setting {key}"))
 }
 
 pub(crate) fn decrypt_setting_from_db(key: &str, value: &str) -> String {
@@ -187,7 +187,10 @@ pub(crate) fn migrate_plaintext_secrets(db: &Connection) -> usize {
         if !encrypted_setting_key(&key) || value.is_empty() || value.starts_with(ENC_PREFIX) {
             continue;
         }
-        let encrypted = encrypt_setting_for_db(&key, &value);
+        let Ok(encrypted) = encrypt_setting_for_db(&key, &value) else {
+            eprintln!("AMUD SECURITY: left setting {key} unchanged because encryption failed");
+            continue;
+        };
         if db
             .execute(
                 "UPDATE settings SET value = ? WHERE key = ?",

@@ -122,7 +122,9 @@ pub async fn security_headers(
 pub(crate) fn resolve_agent_secret(conn: &Connection) -> String {
     if let Ok(from_env) = std::env::var("AMUD_AGENT_SECRET") {
         if !from_env.is_empty() {
-            crate::db::upsert_setting(conn, "agent_shared_secret", &from_env);
+            if crate::db::upsert_setting(conn, "agent_shared_secret", &from_env).is_err() {
+                eprintln!("AMUD SECURITY: could not persist the agent secret from the environment");
+            }
             return from_env;
         }
     }
@@ -141,7 +143,9 @@ pub(crate) fn resolve_agent_secret(conn: &Connection) -> String {
     }
 
     let secret = generate_agent_secret();
-    crate::db::upsert_setting(conn, "agent_shared_secret", &secret);
+    if crate::db::upsert_setting(conn, "agent_shared_secret", &secret).is_err() {
+        eprintln!("AMUD SECURITY: generated an agent secret but could not encrypt it for storage");
+    }
     eprintln!(
         "AMUD SECURITY: Generated agent IPC secret. Set AMUD_AGENT_SECRET in the server and host agent systemd units."
     );

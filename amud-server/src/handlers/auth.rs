@@ -188,10 +188,9 @@ pub async fn logout_handler(
     State(state): State<Arc<AppState>>,
     form: Option<Form<HashMap<String, String>>>,
 ) -> impl IntoResponse {
-    if let Some(Form(form)) = &form {
-        if !validate_csrf(&headers, &state.sessions, Some(form)) {
-            return csrf_forbidden_response();
-        }
+    let form_ref = form.as_ref().map(|Form(form)| form);
+    if !validate_csrf(&headers, &state.sessions, form_ref) {
+        return csrf_forbidden_response();
     }
     let session = get_session(&headers, &state.sessions);
     let username = session

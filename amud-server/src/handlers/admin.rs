@@ -145,7 +145,12 @@ pub async fn settings_handler(
             if key == "performance_preset" && value != "custom" {
                 preset_to_apply = Some(value.clone());
             }
-            crate::db::upsert_setting(db, &key, &value);
+            if crate::db::upsert_setting(db, &key, &value).is_err() {
+                eprintln!(
+                    "AMUD SECURITY: refused to store setting {key} because encryption failed"
+                );
+                continue;
+            }
             changed_keys += 1;
         }
         if let Some(raw_default) = pending_default_engine {
@@ -158,7 +163,7 @@ pub async fn settings_handler(
                 .unwrap_or_else(|_| "[]".into())
             });
             let value = sanitize_default_search_engine(&raw_default, &customs);
-            crate::db::upsert_setting(db, "default_search_engine", &value);
+            let _ = crate::db::upsert_setting(db, "default_search_engine", &value);
             changed_keys += 1;
         }
         if let Some(preset) = preset_to_apply {
@@ -231,7 +236,12 @@ pub async fn test_proxmox_handler(
         let headers_clone = headers.clone();
         let admin_user_clone = admin_user.clone();
         with_db(state.db.clone(), move |db| {
-            crate::db::upsert_setting(db, "pve_api_token", &token_trim);
+            if crate::db::upsert_setting(db, "pve_api_token", &token_trim).is_err() {
+                eprintln!(
+                    "AMUD SECURITY: refused to store the Proxmox token because encryption failed"
+                );
+                return;
+            }
             refresh_settings_cache(db, &settings_cache);
             record_audit_blocking(
                 db,

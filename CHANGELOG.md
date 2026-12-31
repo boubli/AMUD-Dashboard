@@ -30,6 +30,12 @@ All notable changes to AMUD Dashboard are documented here and on the docs site.
 - Store work directory defaults to `/var/lib/amud/store`
 - Upgrade the dashboard before the agents. Set `AMUD_AGENT_LEGACY_AUTH=0` after every agent is current. `AMUD_AGENT_ALLOW_LEGACY_SERVER=1` lets a new agent talk to an old dashboard during the upgrade
 - Node tags are limited to 64 characters of letters, digits, `.`, `_`, `-`, and single spaces
+- Store passwords stay out of the Compose file, remove keeps volumes unless you ask to delete them, and the lockfile is written only after a job succeeds
+- Secret fields are not stored when encryption fails
+
+### Fixed
+- Store adopt validates inputs, normalises the card URL, hides the card from guests, and replaces `127.0.0.1` with the node address
+- Cookie-authenticated logout, integration tests, and activity posts require the CSRF token
 
 ---
 

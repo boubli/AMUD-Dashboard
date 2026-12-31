@@ -62,7 +62,12 @@ impl InstallDriver for ProxmoxLxcDriver {
         })
     }
 
-    fn remove(&self, _manifest: &Manifest, log: JobLog<'_>) -> Result<(), String> {
+    fn remove(
+        &self,
+        _manifest: &Manifest,
+        _delete_volumes: bool,
+        log: JobLog<'_>,
+    ) -> Result<(), String> {
         log("Proxmox LXC driver is scaffolded in v1");
         Err("proxmox_lxc remove is not implemented in v1".into())
     }

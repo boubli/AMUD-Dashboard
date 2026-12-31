@@ -71,6 +71,9 @@ pub struct AgentHelloPayload {
     pub capabilities: Vec<String>,
     #[serde(default)]
     pub platform: String,
+    /// Hostname or address browsers can use to reach apps on this node.
+    #[serde(default)]
+    pub address: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -88,6 +91,16 @@ pub struct StoreJobRequest {
     pub driver: String,
     #[serde(default)]
     pub inputs: std::collections::BTreeMap<String, String>,
+    /// Catalog version the server validated. The agent refuses the job when
+    /// its own copy differs.
+    #[serde(default)]
+    pub manifest_version: String,
+    /// Fingerprint of the manifest and compose template the server validated.
+    #[serde(default)]
+    pub manifest_hash: String,
+    /// Remove only: delete named volumes. Default keeps application data.
+    #[serde(default)]
+    pub delete_volumes: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

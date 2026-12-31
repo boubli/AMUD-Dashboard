@@ -44,7 +44,13 @@
             .forEach((app) => {
                 const card = document.createElement("article");
                 card.className = "glass-panel store-card";
-                card.innerHTML = `<img src="${app.icon || ""}" alt=""><h3></h3><p class="store-muted"></p><button type="button" class="glass-panel topbar-action">Open</button>`;
+                card.innerHTML = `<img alt=""><h3></h3><p class="store-muted"></p><button type="button" class="glass-panel topbar-action">Open</button>`;
+                const icon = card.querySelector("img");
+                if (app.icon && (app.icon.startsWith("/") || app.icon.startsWith("https://"))) {
+                    icon.src = app.icon;
+                } else {
+                    icon.hidden = true;
+                }
                 card.querySelector("h3").textContent = app.name;
                 card.querySelector("p").textContent = app.description;
                 card.querySelector("button").addEventListener("click", () => openApp(app.id));
@@ -218,8 +224,11 @@
             el.querySelector(".store-muted").textContent = row.node_id + " · " + row.status + (row.adopted ? " · adopted" : "");
             const actions = el.querySelector(".store-toolbar");
             if (!row.adopted) {
+                actions.appendChild(actionBtn("Status", () => runInstalled("status", row)));
                 actions.appendChild(actionBtn("Upgrade", () => runInstalled("upgrade", row)));
-                actions.appendChild(actionBtn("Remove", () => runInstalled("remove", row)));
+                actions.appendChild(actionBtn("Remove", () => removeRow(row)));
+            } else {
+                actions.appendChild(actionBtn("Forget", () => forgetRow(row)));
             }
             actions.appendChild(actionBtn("Register card", () => registerRow(row)));
             root.appendChild(el);
@@ -236,6 +245,47 @@
         btn.textContent = label;
         btn.addEventListener("click", onClick);
         return btn;
+    }
+
+    async function removeRow(row) {
+        try {
+            const manifest = await api("/api/store/catalog/" + encodeURIComponent(row.app_id));
+            const volumes = (manifest.volumes || []).join(", ") || "its named volumes";
+            if (!window.confirm("Remove " + row.app_id + " from " + row.node_id + "? Data volumes (" + volumes + ") are kept.")) {
+                return;
+            }
+            const deleteVolumes = window.confirm("Also delete data volumes (" + volumes + ")? This cannot be undone.");
+            const deleteCard = window.confirm("Also delete the dashboard card for " + row.app_id + "?");
+            const result = await api("/api/store/remove", {
+                method: "POST",
+                body: JSON.stringify({
+                    app_id: row.app_id,
+                    node_id: row.node_id,
+                    driver: row.driver === "adopt" ? "docker" : row.driver,
+                    delete_volumes: deleteVolumes,
+                    delete_card: deleteCard,
+                }),
+            });
+            watchJob(result.job_id);
+        } catch (err) {
+            logLine(String(err.message || err) + "\n");
+        }
+    }
+
+    async function forgetRow(row) {
+        try {
+            if (!window.confirm("Forget adopted app " + row.app_id + " on " + row.node_id + "? The running service is left alone.")) {
+                return;
+            }
+            await api("/api/store/forget", {
+                method: "POST",
+                body: JSON.stringify({ app_id: row.app_id, node_id: row.node_id }),
+            });
+            logLine("Forgot " + row.app_id + "\n");
+            loadInstalled();
+        } catch (err) {
+            logLine(String(err.message || err) + "\n");
+        }
     }
 
     async function runInstalled(action, row) {

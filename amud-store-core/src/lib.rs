@@ -13,9 +13,9 @@ pub mod render;
 pub use catalog::{catalog_dir, load_catalog, Catalog};
 pub use docker::{store_dir, DockerDriver};
 pub use driver::{driver_for, DriverStatus, InstallDriver, JobLog};
-pub use inputs::{validate_inputs, InputValues};
+pub use inputs::{secret_env_name, validate_inputs, InputValues};
 pub use local::LocalBinaryDriver;
-pub use manifest::{load_manifest, Manifest};
+pub use manifest::{load_manifest, manifest_fingerprint, Manifest};
 pub use preflight::{compose_version, docker_preflight, StorePreflight};
 pub use proxmox::ProxmoxLxcDriver;
 pub use render::{

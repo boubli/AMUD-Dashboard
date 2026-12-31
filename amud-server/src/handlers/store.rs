@@ -67,8 +67,16 @@ pub async fn store_page_handler(
     let root_css = build_root_css(&branding);
     let app_version = option_env!("GIT_TAG").unwrap_or(env!("CARGO_PKG_VERSION"));
     let tmpl = include_str!("../../../ui/templates/store.html");
+    let active_theme_id = crate::settings::sanitize_active_theme_id(
+        settings
+            .get("active_theme_id")
+            .map(|s| s.as_str())
+            .unwrap_or(""),
+    );
     let mut result = crate::i18n::render_template(tmpl, &branding.ui_language)
         .replace("/* ROOT_CSS */", &root_css)
+        .replace("{{theme_mode}}", &escape_html(&branding.theme_mode))
+        .replace("{{active_theme_id}}", &escape_html(&active_theme_id))
         .replace("{{app_name}}", &escape_html(&branding.app_name))
         .replace("{{app_version}}", app_version)
         .replace("{{csrf_token}}", &escape_html(&csrf_token))
@@ -137,6 +145,10 @@ pub struct StoreBody {
     pub url: Option<String>,
     #[serde(default)]
     pub api_key: Option<String>,
+    #[serde(default)]
+    pub delete_volumes: Option<bool>,
+    #[serde(default)]
+    pub delete_card: Option<bool>,
 }
 
 pub async fn store_dry_run_handler(
@@ -184,6 +196,8 @@ async fn enqueue_job(state: &Arc<AppState>, body: StoreBody, action: &str) -> Re
     let driver = body.driver.clone().unwrap_or_else(|| "docker".into());
     let provided = crate::store::parse_inputs(body.inputs.as_ref());
     let register = body.register.unwrap_or(false);
+    let delete_volumes = action == "remove" && body.delete_volumes.unwrap_or(false);
+    let delete_card = action == "remove" && body.delete_card.unwrap_or(false);
     let app_id = body.app_id.clone();
     let action_owned = action.to_string();
     let job_id = generate_session_token();
@@ -193,9 +207,21 @@ async fn enqueue_job(state: &Arc<AppState>, body: StoreBody, action: &str) -> Re
     if let Some(reason) = node_store_error(state, &node_id) {
         return api_json(StatusCode::CONFLICT, json!({ "error": reason }));
     }
+    if driver != "docker" {
+        return api_json(
+            StatusCode::BAD_REQUEST,
+            json!({ "error": "only the docker driver can run Store jobs" }),
+        );
+    }
 
     let prepared = {
         let db = state.db.lock().unwrap();
+        if crate::store::active_job_exists(&db, &node_id, &app_id) {
+            return api_json(
+                StatusCode::CONFLICT,
+                json!({ "error": "a Store job is already running for this app on this node" }),
+            );
+        }
         let catalog = match crate::store::catalog_or_load(&db) {
             Ok(c) => c,
             Err(err) => {
@@ -205,41 +231,78 @@ async fn enqueue_job(state: &Arc<AppState>, body: StoreBody, action: &str) -> Re
         let Some(manifest) = catalog.get(&app_id).cloned() else {
             return api_json(StatusCode::NOT_FOUND, json!({ "error": "unknown app" }));
         };
+        let installed = crate::store::installed_exists(&db, &node_id, &app_id);
+        if action == "install" && installed {
+            return api_json(
+                StatusCode::CONFLICT,
+                json!({ "error": "this app is already on the lockfile; upgrade or remove it" }),
+            );
+        }
+        if action != "install" && !installed {
+            return api_json(
+                StatusCode::NOT_FOUND,
+                json!({ "error": "this app is not on the lockfile for that node" }),
+            );
+        }
         let inputs = if action == "remove" || action == "status" {
-            let stored: String = db
-                .query_row(
-                    "SELECT inputs_json FROM store_installed WHERE node_id = ? AND app_id = ?",
-                    params![node_id, app_id],
-                    |r| r.get(0),
-                )
-                .unwrap_or_else(|_| "{}".into());
-            crate::store::decrypt_store_inputs(&manifest, &stored)
+            crate::store::stored_inputs(&db, &node_id, &app_id, &manifest).unwrap_or_default()
+        } else if action == "upgrade" {
+            let mut merged =
+                crate::store::stored_inputs(&db, &node_id, &app_id, &manifest).unwrap_or_default();
+            for (key, value) in &provided {
+                if value.trim().is_empty() {
+                    continue;
+                }
+                merged.insert(key.clone(), value.clone());
+            }
+            match crate::store::validated_inputs(&manifest, &merged) {
+                Ok(v) => v,
+                Err(err) => return api_json(StatusCode::BAD_REQUEST, json!({ "error": err })),
+            }
         } else {
             match crate::store::validated_inputs(&manifest, &provided) {
                 Ok(v) => v,
                 Err(err) => return api_json(StatusCode::BAD_REQUEST, json!({ "error": err })),
             }
         };
-        if let Err(err) =
-            crate::store::insert_job(&db, &job_id, &node_id, &app_id, &action_owned, register)
-        {
+        let inputs_json = match crate::store::encrypt_store_inputs(&manifest, &inputs) {
+            Ok(json) => json,
+            Err(err) => {
+                return api_json(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": err }));
+            }
+        };
+        if let Err(err) = crate::store::insert_job(
+            &db,
+            &job_id,
+            &node_id,
+            &app_id,
+            &action_owned,
+            register,
+            &inputs_json,
+            &driver,
+            delete_volumes,
+            delete_card,
+        ) {
             return api_json(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": err }));
         }
-        if action == "install" || action == "upgrade" {
-            crate::store::upsert_installed(
-                &db,
-                &node_id,
-                &manifest,
-                &driver,
-                &inputs,
-                "installing",
-                false,
-            );
-        }
-        (inputs, driver)
+        let hash = amud_store_core::manifest_fingerprint(&manifest);
+        (inputs, driver, manifest.version.clone(), hash)
     };
 
-    let (inputs, driver) = prepared;
+    let (inputs, driver, manifest_version, manifest_hash) = prepared;
+    let has_secret = inputs.values().any(|value| !value.is_empty()) && {
+        let db = state.db.lock().unwrap();
+        crate::store::catalog_or_load(&db)
+            .ok()
+            .and_then(|catalog| catalog.get(&app_id).cloned())
+            .map(|manifest| {
+                manifest.inputs.iter().any(|spec| {
+                    spec.input_type == "password"
+                        && inputs.get(&spec.id).map(|v| !v.is_empty()).unwrap_or(false)
+                })
+            })
+            .unwrap_or(false)
+    };
     let payload = StoreJobRequest {
         action: "store_job".into(),
         id: job_id.clone(),
@@ -247,7 +310,34 @@ async fn enqueue_job(state: &Arc<AppState>, body: StoreBody, action: &str) -> Re
         app_id,
         driver,
         inputs,
+        manifest_version,
+        manifest_hash,
+        delete_volumes,
     };
+    if let Some(handle) = crate::agent::agent_session_for(state, &node_id) {
+        if has_secret && !handle.confidential {
+            with_db(state.db.clone(), {
+                let job_id = job_id.clone();
+                move |db| {
+                    crate::store::finish_job(
+                        db,
+                        &job_id,
+                        false,
+                        Some("Refusing to send Store secrets over a plaintext remote link"),
+                        None,
+                    );
+                }
+            })
+            .await;
+            return api_json(
+                StatusCode::CONFLICT,
+                json!({
+                    "error": "Store secrets are only sent over the Unix socket, TLS, or loopback",
+                    "job_id": job_id
+                }),
+            );
+        }
+    }
     if let Some(handle) = crate::agent::agent_session_for(state, &node_id) {
         if handle.send_json(&payload) {
             return api_json(
@@ -259,7 +349,7 @@ async fn enqueue_job(state: &Arc<AppState>, body: StoreBody, action: &str) -> Re
     with_db(state.db.clone(), {
         let job_id = job_id.clone();
         move |db| {
-            crate::store::finish_job(db, &job_id, false, Some("Agent not connected"), None);
+            crate::store::finish_job(db, &job_id, false, None, None);
         }
     })
     .await;
@@ -311,6 +401,47 @@ pub async fn store_remove_handler(
     enqueue_job(&state, body, "remove").await.into_response()
 }
 
+pub async fn store_status_handler(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<StoreBody>,
+) -> impl IntoResponse {
+    if let Err(resp) = admin_json(&headers, &state) {
+        return (*resp).into_response();
+    }
+    if !csrf_ok(&headers, &state) {
+        return csrf_forbidden_response().into_response();
+    }
+    enqueue_job(&state, body, "status").await.into_response()
+}
+
+pub async fn store_forget_handler(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<StoreBody>,
+) -> impl IntoResponse {
+    if let Err(resp) = admin_json(&headers, &state) {
+        return (*resp).into_response();
+    }
+    if !csrf_ok(&headers, &state) {
+        return csrf_forbidden_response().into_response();
+    }
+    let node_id = body
+        .node_id
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "Local".into());
+    let app_id = body.app_id.clone();
+    let result = with_db(state.db.clone(), move |db| {
+        crate::store::forget_adopted(db, &node_id, &app_id)
+    })
+    .await;
+    match result {
+        Ok(()) => api_json(StatusCode::OK, json!({ "forgotten": true })).into_response(),
+        Err(err) => api_json(StatusCode::BAD_REQUEST, json!({ "error": err })).into_response(),
+    }
+}
+
 pub async fn store_job_handler(
     headers: HeaderMap,
     State(state): State<Arc<AppState>>,
@@ -345,10 +476,16 @@ fn job_event_stream(
     id: String,
 ) -> impl Stream<Item = Result<Event, Infallible>> {
     stream::unfold(
-        (state, id, 0usize, false),
-        |(state, id, sent, done)| async move {
+        (state, id, 0usize, false, std::time::Instant::now()),
+        |(state, id, sent, done, started)| async move {
             if done {
                 return None;
+            }
+            if started.elapsed() > Duration::from_secs(21 * 60) {
+                let event = Event::default()
+                    .event("log")
+                    .data(json!({ "state": "failed", "chunk": "\nJob log stream timed out\n", "log_text": "" }).to_string());
+                return Some((Ok(event), (state, id, sent, true, started)));
             }
             tokio::time::sleep(Duration::from_millis(400)).await;
             let snapshot = {
@@ -357,12 +494,12 @@ fn job_event_stream(
             };
             let Some(job) = snapshot else {
                 let event = Event::default().event("error").data("unknown job");
-                return Some((Ok(event), (state, id, sent, true)));
+                return Some((Ok(event), (state, id, sent, true, started)));
             };
             let log = job["log_text"].as_str().unwrap_or("").to_string();
             let next = log.len();
             let chunk = if next > sent {
-                log[sent..].to_string()
+                log.get(sent..).unwrap_or("").to_string()
             } else {
                 String::new()
             };
@@ -374,7 +511,7 @@ fn job_event_stream(
                 "log_text": log,
             });
             let event = Event::default().event("log").data(payload.to_string());
-            Some((Ok(event), (state, id, next, finished)))
+            Some((Ok(event), (state, id, next, finished, started)))
         },
     )
 }
@@ -410,16 +547,19 @@ pub async fn store_adopt_handler(
     let app_id = body.app_id.clone();
     let url = body.url.clone();
     let api_key = body.api_key.clone();
+    let node_address = state
+        .nodes_meta
+        .read()
+        .unwrap()
+        .get(&node_id)
+        .map(|node| node.address.clone())
+        .unwrap_or_default();
     let result = with_db(state.db.clone(), move |db| {
         let catalog = crate::store::catalog_or_load(db)?;
         let manifest = catalog
             .get(&app_id)
             .ok_or_else(|| "unknown app".to_string())?;
-        let inputs = if provided.is_empty() {
-            crate::store::validated_inputs(manifest, &provided).unwrap_or(provided)
-        } else {
-            crate::store::validated_inputs(manifest, &provided)?
-        };
+        let inputs = crate::store::validated_inputs(manifest, &provided)?;
         crate::store::adopt_app(
             db,
             &node_id,
@@ -427,6 +567,7 @@ pub async fn store_adopt_handler(
             &inputs,
             url.as_deref(),
             api_key.as_deref(),
+            &node_address,
         )
     })
     .await;
@@ -455,8 +596,15 @@ pub async fn store_register_handler(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "Local".into());
     let app_id = body.app_id.clone();
+    let node_address = state
+        .nodes_meta
+        .read()
+        .unwrap()
+        .get(&node_id)
+        .map(|node| node.address.clone())
+        .unwrap_or_default();
     let result = with_db(state.db.clone(), move |db| {
-        crate::store::register_installed_app(db, &node_id, &app_id)
+        crate::store::register_installed_app(db, &node_id, &app_id, &node_address)
     })
     .await;
     match result {

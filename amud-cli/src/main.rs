@@ -131,7 +131,11 @@ fn run() -> Result<(), String> {
                 println!("{}: {}", status.state, status.detail);
                 Ok(())
             } else {
-                driver.remove(app, &mut |line| println!("{line}"))
+                let delete_volumes = args.iter().any(|a| a == "--delete-volumes");
+                if delete_volumes && !confirm("Delete this app's data volumes? [y/N] ")? {
+                    return Err("cancelled".into());
+                }
+                driver.remove(app, delete_volumes, &mut |line| println!("{line}"))
             }
         }
         other => Err(format!("unknown store command {other}")),
@@ -146,7 +150,8 @@ amud-cli store preflight
 amud-cli store show <id>
 amud-cli store dry-run <id> --driver docker [--set key=value]
 amud-cli store install <id> --driver docker [--default|--advanced]
-amud-cli store status|upgrade|remove <id> --driver docker"
+amud-cli store status|upgrade|remove <id> --driver docker
+amud-cli store remove <id> --driver docker --delete-volumes"
     );
 }
 

@@ -22,6 +22,11 @@ title: Changelog
 ### Changed
 - A node is offered for Store installs only when its agent finds Docker Compose and a valid catalog. The Store work directory defaults to `/var/lib/amud/store`.
 - Upgrade the dashboard before agents. `AMUD_AGENT_LEGACY_AUTH=0` refuses the old one-way handshake. Node tags are limited to 64 characters of letters, digits, `.`, `_`, `-`, and single spaces.
+- **Store state** — passwords are passed to Compose from a private env file, remove keeps volumes by default, the lockfile is written only after success, and an upgrade reuses the inputs saved at install. Adopted cards are not guest-visible, and loopback card URLs are rewritten to the node address.
+
+### Fixed
+- Secret writes abort when encryption fails instead of storing plaintext.
+- Logout, the integration test, and the activity endpoints check the CSRF token.
 
 ---
 

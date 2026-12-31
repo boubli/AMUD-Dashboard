@@ -903,7 +903,10 @@
         if (!ids.length) return;
         fetch('/api/activity/viewport', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '',
+            },
             body: JSON.stringify({ ids }),
         }).catch(() => {});
     }
@@ -911,7 +914,10 @@
     function reportPresence(active) {
         fetch('/api/activity/presence', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '',
+            },
             body: JSON.stringify({ active }),
         }).catch(() => {});
     }

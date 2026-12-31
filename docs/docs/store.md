@@ -55,7 +55,21 @@ When a prerequisite is missing the agent logs `AMUD Store disabled on this node:
 
 The Compose `:ro` socket mount still allows Docker API writes. Treat the agent as trusted.
 
-Proxmox LXC and local-binary drivers accept dry-run scaffolding in v1 and return a clear “not implemented” error if you try to execute them.
+Only the Docker driver is listed. Proxmox LXC and local-binary drivers are not offered.
+
+Set `AMUD_NODE_ADDRESS` on the agent to the hostname or IP browsers should use. Card URLs in the catalog point at `127.0.0.1`; when a node reports an address, AMUD rewrites that loopback host before it creates the card. Adopted and registered cards start hidden from guests.
+
+## Secrets, upgrades, and removal
+
+Passwords are not written into the Compose file. The rendered template keeps a `${AMUD_IN_<ID>}` reference, and the value is passed to Compose from a `0600` file in a `0700` directory. Substituted values are YAML-escaped, and `$` is doubled so Compose does not expand agent environment variables. A password input also has a maximum length and, where the manifest sets one, a pattern.
+
+The lockfile entry is written only after the agent reports success. A failed install runs `docker compose down` and keeps volumes. A failed upgrade leaves the running containers as they are. Remove keeps named volumes unless you confirm deleting them. The dashboard refuses a second job for the same app on the same node, and a job that is still open when the agent disconnects, the server restarts, or twenty minutes pass is marked failed.
+
+An upgrade reuses the inputs stored at install. A blank password in an upgrade form keeps the stored secret.
+
+The server sends the catalog version and a fingerprint of the manifest and Compose file with every job. The agent refuses the job if its own copy differs. Each agent runs one Store job at a time.
+
+Docker installs were not exercised on this development host, which has no Docker daemon.
 
 ## CLI
 
@@ -67,6 +81,8 @@ amud-cli store show pihole
 amud-cli store dry-run pihole --driver docker --set password=secret
 amud-cli store install pihole --driver docker --default
 amud-cli store status pihole --driver docker
+amud-cli store remove pihole --driver docker
+amud-cli store remove pihole --driver docker --delete-volumes
 ```
 
 `--default` uses manifest defaults. `--advanced` prompts for every input. CLI host installs run locally and do not need the dashboard process.

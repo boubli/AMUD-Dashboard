@@ -1,7 +1,7 @@
 services:
   adguard:
     image: adguard/adguardhome:v1.0.3@sha256:3b4649c9b1488ba0f4aca57c9a054bf70af1d712d34accd061c7d6fb7e450eb5
-    container_name: amud-{{id}}
+    container_name: "amud-{{id}}"
     restart: unless-stopped
     ports:
       - "{{web_port}}:80/tcp"

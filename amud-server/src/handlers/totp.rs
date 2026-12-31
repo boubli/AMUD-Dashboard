@@ -303,15 +303,20 @@ pub async fn login_2fa_setup_page(
         if let Some(user) = load_totp_user(db, &username) {
             if let Some(existing) = decrypt_secret(&user.totp_secret_enc) {
                 if !user.totp_enabled {
-                    return existing;
+                    return Some(existing);
                 }
             }
         }
         let secret = generate_secret_base32();
-        store_pending_secret(db, &username, &secret);
-        secret
+        if !store_pending_secret(db, &username, &secret) {
+            return None;
+        }
+        Some(secret)
     })
     .await;
+    let Some(secret) = secret else {
+        return Redirect::to("/login").into_response();
+    };
     let _ = token;
     let error = query.get("error").map(|s| s.as_str()) == Some("1");
     html_response(render_auth_html(
@@ -374,7 +379,9 @@ pub async fn login_2fa_setup_handler(
         if !crate::totp::verify_totp_code(&secret, &user.username, &code) {
             return None;
         }
-        enable_totp(db, &user.username, &secret);
+        if !enable_totp(db, &user.username, &secret) {
+            return None;
+        }
         let codes = generate_recovery_codes();
         replace_recovery_codes(db, user.id, &codes);
         Some(codes)
@@ -598,7 +605,9 @@ pub async fn totp_setup_start_handler(
             return None;
         }
         let secret = decrypt_secret(&user.totp_secret_enc).unwrap_or_else(generate_secret_base32);
-        store_pending_secret(db, &user.username, &secret);
+        if !store_pending_secret(db, &user.username, &secret) {
+            return None;
+        }
         let url = otpauth_url(&secret, &user.username);
         Some(serde_json::json!({
             "secret": secret,
@@ -635,7 +644,9 @@ pub async fn totp_setup_confirm_handler(
         if !crate::totp::verify_totp_code(&secret, &user.username, &code) {
             return None;
         }
-        enable_totp(db, &user.username, &secret);
+        if !enable_totp(db, &user.username, &secret) {
+            return None;
+        }
         let codes = generate_recovery_codes();
         replace_recovery_codes(db, user.id, &codes);
         Some(codes)
@@ -751,7 +762,9 @@ pub async fn totp_rotate_handler(
             params![&username],
         );
         let secret = generate_secret_base32();
-        store_pending_secret(db, &username, &secret);
+        if !store_pending_secret(db, &username, &secret) {
+            return None;
+        }
         let url = otpauth_url(&secret, &username);
         Some(serde_json::json!({
             "secret": secret,

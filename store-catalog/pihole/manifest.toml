@@ -5,7 +5,7 @@ version = "2026.12.0"
 category = "DNS"
 icon = "/static/logos/pi-hole.svg"
 description = "Network-wide ad blocking DNS sinkhole."
-targets = ["docker", "proxmox_lxc"]
+targets = ["docker"]
 
 [[inputs]]
 id = "web_port"
@@ -26,6 +26,7 @@ id = "password"
 label = "Admin password"
 type = "password"
 required = true
+max_len = 128
 
 [[inputs]]
 id = "timezone"
@@ -34,6 +35,8 @@ type = "string"
 required = true
 default = "UTC"
 advanced = true
+max_len = 64
+pattern = "^[A-Za-z0-9_+\\-/]+$"
 
 [healthcheck]
 url = "http://127.0.0.1:{{web_port}}/admin/"
@@ -55,4 +58,4 @@ digest = "sha256:dfc42061ef48df869b8ac128ff7a5d4af021d113419ac1458995f100f870d02
 [[sources]]
 kind = "file"
 ref = "compose.yml"
-checksum = "98488a0dcc9f25850bdc107a223447b004c096653d0395ee06b80f2f8e632851"
+checksum = "0c8b4e2b5c43e486cdf45eadbc6afbf4da7fe25d590cfa1828bef5f328844686"

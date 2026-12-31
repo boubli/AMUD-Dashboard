@@ -28,7 +28,13 @@ pub trait InstallDriver {
         log: JobLog<'_>,
     ) -> Result<(), String>;
     fn status(&self, manifest: &Manifest, log: JobLog<'_>) -> Result<DriverStatus, String>;
-    fn remove(&self, manifest: &Manifest, log: JobLog<'_>) -> Result<(), String>;
+    /// Stops the app. Volumes are kept unless `delete_volumes` is set.
+    fn remove(
+        &self,
+        manifest: &Manifest,
+        delete_volumes: bool,
+        log: JobLog<'_>,
+    ) -> Result<(), String>;
 }
 
 pub fn driver_for(name: &str) -> Result<Box<dyn InstallDriver>, String> {

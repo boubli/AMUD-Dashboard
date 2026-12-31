@@ -113,8 +113,9 @@ pub(crate) fn qr_svg(otpauth: &str) -> String {
         .unwrap_or_default()
 }
 
-pub(crate) fn encrypt_secret(secret_b32: &str) -> String {
-    crate::secrets::encrypt_value(secret_b32).unwrap_or_else(|_| secret_b32.to_string())
+pub(crate) fn encrypt_secret(secret_b32: &str) -> Result<String, String> {
+    crate::secrets::encrypt_value(secret_b32)
+        .map_err(|_| "could not encrypt the TOTP secret".to_string())
 }
 
 pub(crate) fn decrypt_secret(stored: &str) -> Option<String> {
@@ -213,20 +214,28 @@ pub(crate) fn consume_recovery_code(db: &Connection, user_id: i64, raw: &str) ->
     false
 }
 
-pub(crate) fn store_pending_secret(db: &Connection, username: &str, secret_b32: &str) {
-    let encrypted = encrypt_secret(secret_b32);
-    let _ = db.execute(
+pub(crate) fn store_pending_secret(db: &Connection, username: &str, secret_b32: &str) -> bool {
+    let Ok(encrypted) = encrypt_secret(secret_b32) else {
+        eprintln!("AMUD SECURITY: refused to store a TOTP secret because encryption failed");
+        return false;
+    };
+    db.execute(
         "UPDATE users SET totp_secret_enc = ? WHERE username = ?",
         params![encrypted, username],
-    );
+    )
+    .is_ok()
 }
 
-pub(crate) fn enable_totp(db: &Connection, username: &str, secret_b32: &str) {
-    let encrypted = encrypt_secret(secret_b32);
-    let _ = db.execute(
+pub(crate) fn enable_totp(db: &Connection, username: &str, secret_b32: &str) -> bool {
+    let Ok(encrypted) = encrypt_secret(secret_b32) else {
+        eprintln!("AMUD SECURITY: refused to enable TOTP because encryption failed");
+        return false;
+    };
+    db.execute(
         "UPDATE users SET totp_secret_enc = ?, totp_enabled = 1 WHERE username = ?",
         params![encrypted, username],
-    );
+    )
+    .is_ok()
 }
 
 pub(crate) fn disable_totp(db: &Connection, username: &str) {
@@ -431,7 +440,7 @@ mod tests {
         let db = test_db();
         insert_user(&db, "admin", "Admin", "old-password");
         let secret = generate_secret_base32();
-        enable_totp(&db, "admin", &secret);
+        assert!(enable_totp(&db, "admin", &secret));
         let code = current_totp_code(&secret, "admin").unwrap();
         assert!(matches!(
             reset_password_with_second_factor(&db, "admin", &code, "new-password"),
@@ -464,7 +473,7 @@ mod tests {
         let db = test_db();
         insert_user(&db, "admin", "Admin", "old-password");
         let secret = generate_secret_base32();
-        enable_totp(&db, "admin", &secret);
+        assert!(enable_totp(&db, "admin", &secret));
         let user = load_totp_user(&db, "admin").unwrap();
         let codes = generate_recovery_codes();
         replace_recovery_codes(&db, user.id, &codes);

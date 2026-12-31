@@ -1,6 +1,7 @@
 use crate::inputs::InputValues;
 use crate::manifest::Manifest;
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::fs;
 
 #[derive(Clone, Debug, Serialize)]
@@ -24,6 +25,77 @@ pub fn substitute(template: &str, manifest: &Manifest, inputs: &InputValues) -> 
         out = out.replace(&format!("{{{{{key}}}}}"), value);
     }
     out
+}
+
+/// Escapes a value for the inside of a YAML double-quoted scalar, and doubles
+/// `$` so Compose does not treat it as a variable reference.
+fn yaml_escape(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '$' => out.push_str("$$"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// Renders a compose template. Every placeholder must sit inside a
+/// double-quoted scalar, and the value is escaped for that context. A password
+/// is not written into the file at all: the placeholder becomes a reference to
+/// an environment variable that Compose reads from a separate file.
+pub fn render_compose_template(
+    template: &str,
+    manifest: &Manifest,
+    inputs: &InputValues,
+) -> Result<String, String> {
+    let mut values: BTreeMap<&str, String> = BTreeMap::new();
+    values.insert("id", yaml_escape(&manifest.id));
+    for spec in &manifest.inputs {
+        let raw = inputs.get(&spec.id).map(String::as_str).unwrap_or("");
+        let rendered = if spec.input_type == "password" {
+            format!("${{{}}}", crate::inputs::secret_env_name(&spec.id))
+        } else {
+            yaml_escape(raw)
+        };
+        values.insert(spec.id.as_str(), rendered);
+    }
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(start) = rest.find("{{") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else {
+            return Err(format!("{}: unterminated placeholder", manifest.id));
+        };
+        let key = after[..end].trim();
+        let Some(value) = values.get(key) else {
+            return Err(format!(
+                "{}: unknown placeholder {{{{{key}}}}}",
+                manifest.id
+            ));
+        };
+        // The placeholder has to be inside double quotes on this line, or the
+        // escaping above would not protect the YAML structure.
+        let line_before = out.rsplit('\n').next().unwrap_or("");
+        let quotes_before = line_before.chars().filter(|c| *c == '"').count();
+        let line_after = after[end + 2..].split('\n').next().unwrap_or("");
+        if quotes_before % 2 == 0 || !line_after.contains('"') {
+            return Err(format!(
+                "{}: placeholder {{{{{key}}}}} must be inside double quotes",
+                manifest.id
+            ));
+        }
+        out.push_str(value);
+        rest = &after[end + 2..];
+    }
+    out.push_str(rest);
+    if out.contains("{{") {
+        return Err(format!("{}: unresolved template placeholders", manifest.id));
+    }
+    Ok(out)
 }
 
 pub fn redact_inputs(manifest: &Manifest, inputs: &InputValues) -> InputValues {
@@ -61,10 +133,7 @@ pub fn render_compose(manifest: &Manifest, inputs: &InputValues) -> Result<Strin
         .ok_or_else(|| format!("{} has no docker compose template", manifest.id))?;
     let path = manifest.root.join(&docker.compose);
     let raw = fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    let rendered = substitute(&raw, manifest, inputs);
-    if rendered.contains("{{") {
-        return Err(format!("{}: unresolved template placeholders", manifest.id));
-    }
+    let rendered = render_compose_template(&raw, manifest, inputs)?;
     for source in &manifest.sources {
         if source.kind == "image" && !rendered.contains(&source.digest) {
             return Err(format!(

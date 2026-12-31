@@ -288,6 +288,7 @@ pub async fn run() {
     if let Err(err) = crate::store::reload_catalog(&conn) {
         eprintln!("AMUD Store catalog unavailable: {err}");
     }
+    crate::store::fail_interrupted_jobs(&conn);
 
     conn.execute(
         "CREATE TABLE IF NOT EXISTS settings (
@@ -549,6 +550,7 @@ pub async fn run() {
         node_last_seen: Arc::new(RwLock::new(HashMap::new())),
     });
 
+    crate::store::start_job_watchdog(state.db.clone());
     start_activity_supervisor(state.clone());
     start_alert_evaluator(state.clone());
     start_telemetry_broadcaster(state.clone());
@@ -590,6 +592,8 @@ pub fn build_app_router(state: Arc<AppState>) -> Router {
         .route("/api/store/install", post(store_install_handler))
         .route("/api/store/upgrade", post(store_upgrade_handler))
         .route("/api/store/remove", post(store_remove_handler))
+        .route("/api/store/status", post(store_status_handler))
+        .route("/api/store/forget", post(store_forget_handler))
         .route("/api/store/jobs/:id", get(store_job_handler))
         .route("/api/store/jobs/:id/events", get(store_job_events_handler))
         .route("/api/store/installed", get(store_installed_handler))

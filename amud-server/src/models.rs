@@ -44,6 +44,9 @@ pub struct NodeMeta {
     pub capabilities: Vec<String>,
     #[serde(default)]
     pub platform: String,
+    /// Address used when a Store card URL would otherwise point at loopback.
+    #[serde(default)]
+    pub address: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

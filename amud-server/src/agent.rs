@@ -188,6 +188,7 @@ pub(crate) fn register_agent_session_arc(
     handle: AgentCommandHandle,
     capabilities: Vec<String>,
     platform: String,
+    address: String,
 ) -> Result<(), String> {
     let tag = node_tag.trim();
     if tag.is_empty() {
@@ -203,6 +204,7 @@ pub(crate) fn register_agent_session_arc(
     }
     let capabilities = amud_protocol::sanitize_capabilities(&capabilities);
     let platform = amud_protocol::sanitize_platform(&platform);
+    let address = sanitize_node_address(&address);
     {
         let mut sessions = state.agent_sessions.lock().unwrap();
         if let Some(existing) = sessions.get(tag) {
@@ -226,6 +228,7 @@ pub(crate) fn register_agent_session_arc(
             last_seen: now,
             capabilities,
             platform,
+            address,
         },
     );
     sync_agent_connected_flag_with_webhook(state);
@@ -250,6 +253,8 @@ pub(crate) fn unregister_agent_session_arc(state: &Arc<AppState>, conn_id: u64) 
             meta.connected = false;
         }
         println!("AMUD-Agent session released for node_tag={tag}");
+        let db = state.db.lock().unwrap();
+        crate::store::fail_jobs_for_node(&db, &tag, "Agent disconnected");
     }
     sync_agent_connected_flag_with_webhook(state);
 }
@@ -551,6 +556,7 @@ async fn handle_agent_stream<R, W>(
                         hello.hello.node_tag,
                         hello.hello.capabilities,
                         hello.hello.platform,
+                        hello.hello.address,
                         false,
                     ))
                 } else if let Ok(metrics) = serde_json::from_str::<AgentTelemetry>(line) {
@@ -559,11 +565,17 @@ async fn handle_agent_stream<R, W>(
                     } else {
                         metrics.node_tag
                     };
-                    Some((tag, metrics.capabilities, metrics.platform, true))
+                    Some((
+                        tag,
+                        metrics.capabilities,
+                        metrics.platform,
+                        String::new(),
+                        true,
+                    ))
                 } else {
                     None
                 };
-                if let Some((tag, capabilities, platform, is_telemetry)) = intro {
+                if let Some((tag, capabilities, platform, address, is_telemetry)) = intro {
                     let tag = tag.trim().to_string();
                     match register_agent_session_arc(
                         &state,
@@ -571,6 +583,7 @@ async fn handle_agent_stream<R, W>(
                         handle.clone(),
                         capabilities,
                         platform,
+                        address,
                     ) {
                         Ok(()) => {
                             println!("AMUD-Agent registered node_tag={tag} ({label}).");
@@ -706,6 +719,23 @@ fn load_tls_acceptor() -> Result<tokio_rustls::TlsAcceptor, String> {
         .with_single_cert(certs, key)
         .map_err(|e| format!("TLS server config failed: {e}"))?;
     Ok(tokio_rustls::TlsAcceptor::from(Arc::new(config)))
+}
+
+/// A node address is a hostname or IP, optionally with a note that it is only
+/// used to rewrite loopback card URLs. Anything else is dropped.
+fn sanitize_node_address(raw: &str) -> String {
+    let value = raw.trim();
+    if value.is_empty() || value.len() > 253 {
+        return String::new();
+    }
+    if value
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
+    {
+        value.to_string()
+    } else {
+        String::new()
+    }
 }
 
 /// Whether `addr` (`host:port`) can only be reached from this machine.
@@ -1010,12 +1040,16 @@ pub(crate) fn process_agent_line(
             *state.telemetry_discover_response.write().unwrap() = Some(val);
         }
     } else if let Ok(msg) = serde_json::from_str::<amud_protocol::StoreJobLogMessage>(line) {
-        let db = state.db.lock().unwrap();
-        crate::store::append_job_log(&db, &msg.store_job_log.id, &msg.store_job_log.line);
+        crate::store::append_job_log_for_node(
+            state,
+            node_tag,
+            &msg.store_job_log.id,
+            &msg.store_job_log.line,
+        );
     } else if let Ok(msg) = serde_json::from_str::<amud_protocol::StoreJobResultMessage>(line) {
-        let db = state.db.lock().unwrap();
-        crate::store::finish_job(
-            &db,
+        crate::store::finish_job_for_node(
+            state,
+            node_tag,
             &msg.store_job_result.id,
             msg.store_job_result.success,
             msg.store_job_result.error.as_deref(),

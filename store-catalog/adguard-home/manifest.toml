@@ -5,7 +5,7 @@ version = "1.0.3"
 category = "DNS"
 icon = "/static/logos/adguard-home.svg"
 description = "Network-wide ads and trackers blocking DNS server."
-targets = ["docker", "proxmox_lxc"]
+targets = ["docker"]
 
 [[inputs]]
 id = "web_port"
@@ -35,12 +35,15 @@ label = "Admin username"
 type = "string"
 required = true
 default = "admin"
+max_len = 64
+pattern = "^[A-Za-z0-9._-]+$"
 
 [[inputs]]
 id = "password"
 label = "Admin password"
 type = "password"
 required = true
+max_len = 128
 
 [healthcheck]
 url = "http://127.0.0.1:{{web_port}}/"
@@ -63,4 +66,4 @@ digest = "sha256:3b4649c9b1488ba0f4aca57c9a054bf70af1d712d34accd061c7d6fb7e450eb
 [[sources]]
 kind = "file"
 ref = "compose.yml"
-checksum = "cdb8fc26a4988e069a14a9968ad1a7ae127f6667c08d2f3e0f47264f764610fc"
+checksum = "56e86572c2bd05406ded1340801b4b0b5d63f8ce1e747f7e12eafd38170ed891"

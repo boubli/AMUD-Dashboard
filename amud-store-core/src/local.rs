@@ -54,7 +54,12 @@ impl InstallDriver for LocalBinaryDriver {
         })
     }
 
-    fn remove(&self, _manifest: &Manifest, log: JobLog<'_>) -> Result<(), String> {
+    fn remove(
+        &self,
+        _manifest: &Manifest,
+        _delete_volumes: bool,
+        log: JobLog<'_>,
+    ) -> Result<(), String> {
         log("Local binary driver is scaffolded in v1");
         Err("local_binary remove is not implemented in v1".into())
     }

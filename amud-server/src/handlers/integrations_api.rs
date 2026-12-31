@@ -25,6 +25,9 @@ pub async fn integration_test_handler(
             .unwrap()
             .into_response();
     }
+    if !validate_csrf(&headers, &state.sessions, None) {
+        return csrf_forbidden_response().into_response();
+    }
     if body.url.trim().is_empty() {
         return api_json(
             StatusCode::BAD_REQUEST,

@@ -156,12 +156,17 @@ fn migrate_media_service(db: &Connection, types: &[&str], url_key: &str, secret_
         });
         if let Some(app) = target {
             if app.api_key.trim().is_empty() {
-                let encrypted = crate::secrets::encrypt_value(api_key.trim())
-                    .unwrap_or_else(|_| api_key.trim().to_string());
-                let _ = db.execute(
-                    "UPDATE apps SET api_key = ? WHERE id = ?",
-                    params![encrypted, app.id],
-                );
+                match crate::secrets::encrypt_value(api_key.trim()) {
+                    Ok(encrypted) => {
+                        let _ = db.execute(
+                            "UPDATE apps SET api_key = ? WHERE id = ?",
+                            params![encrypted, app.id],
+                        );
+                    }
+                    Err(_) => {
+                        eprintln!("AMUD SECURITY: skipped migrating a media API key because encryption failed");
+                    }
+                }
             }
             if app.integration_type.trim().is_empty() {
                 let _ = db.execute(
@@ -330,14 +335,15 @@ pub(crate) fn refresh_settings_cache(db: &Connection, cache: &RwLock<HashMap<Str
     *cache.write().unwrap() = settings;
 }
 
-pub(crate) fn upsert_setting(db: &Connection, key: &str, value: &str) {
-    let stored = crate::secrets::encrypt_setting_for_db(key, value);
+pub(crate) fn upsert_setting(db: &Connection, key: &str, value: &str) -> Result<(), String> {
+    let stored = crate::secrets::encrypt_setting_for_db(key, value)?;
     db.execute(
         "INSERT INTO settings (key, value) VALUES (?1, ?2)
          ON CONFLICT(key) DO UPDATE SET value = ?2",
         params![key, stored],
     )
-    .ok();
+    .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 pub(crate) fn secret_setting_configured(settings: &HashMap<String, String>, key: &str) -> bool {
@@ -955,10 +961,10 @@ pub(crate) fn track_installed_version_on_boot(db: &Connection) {
         .unwrap_or_default();
 
     if stored.trim().is_empty() {
-        upsert_setting(db, "installed_version", current);
+        let _ = upsert_setting(db, "installed_version", current);
         let now = chrono::Utc::now().to_rfc3339();
-        upsert_setting(db, "last_version_change_at", &now);
-        upsert_setting(db, "last_update_method", "first_install");
+        let _ = upsert_setting(db, "last_version_change_at", &now);
+        let _ = upsert_setting(db, "last_update_method", "first_install");
         return;
     }
 
@@ -988,11 +994,11 @@ pub(crate) fn track_installed_version_on_boot(db: &Connection) {
         "detected on server startup",
         &HeaderMap::new(),
     );
-    upsert_setting(db, "installed_version", current);
+    let _ = upsert_setting(db, "installed_version", current);
     let now = chrono::Utc::now().to_rfc3339();
-    upsert_setting(db, "last_version_change_at", &now);
-    upsert_setting(db, "last_update_method", method);
-    upsert_setting(db, "pending_update_method", "");
+    let _ = upsert_setting(db, "last_version_change_at", &now);
+    let _ = upsert_setting(db, "last_update_method", method);
+    let _ = upsert_setting(db, "pending_update_method", "");
     println!("Version change recorded: {target} (method: {method})");
 }
 

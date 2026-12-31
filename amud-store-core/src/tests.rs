@@ -163,7 +163,7 @@ fn dry_run_substitutes_ports_and_redacts_password() {
     assert!(compose.contains("18081:80"));
     assert!(compose.contains("5353:53"));
     assert!(!compose.contains("super-secret"));
-    assert!(compose.contains("********"));
+    assert!(compose.contains("${AMUD_IN_PASSWORD}"));
     assert!(plan.commands.iter().any(|c| c.contains("compose")));
 }
 

@@ -251,6 +251,23 @@ fn agent_node_tag() -> String {
     }
 }
 
+/// Address browsers should use for apps on this node. `AMUD_NODE_ADDRESS`
+/// wins; otherwise the system hostname, which is often resolvable on a LAN.
+fn agent_node_address() -> String {
+    if let Ok(addr) = std::env::var("AMUD_NODE_ADDRESS") {
+        let trimmed = addr.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    std::env::var("HOSTNAME")
+        .ok()
+        .or_else(|| std::env::var("COMPUTERNAME").ok())
+        .map(|h| h.trim().to_string())
+        .filter(|h| !h.is_empty())
+        .unwrap_or_default()
+}
+
 fn agent_platform_label() -> String {
     std::env::var("AMUD_PLATFORM")
         .ok()
@@ -1792,6 +1809,7 @@ fn run_telemetry_loop(mut stream: AgentIpcStream) -> Result<(), std::io::Error> 
                 node_tag: agent_node_tag(),
                 capabilities: agent_capabilities(),
                 platform: agent_platform_label(),
+                address: agent_node_address(),
             },
         };
         if let Ok(mut serialized) = serde_json::to_vec(&hello) {
@@ -2273,10 +2291,7 @@ fn execute_command_from_server(line: &str, response_stream: &Arc<Mutex<AgentIpcS
                 write_ipc_json(response_stream, &response);
             } else if action == "store_job" {
                 match serde_json::from_value::<StoreJobRequest>(val.clone()) {
-                    Ok(job) => {
-                        let stream = Arc::clone(response_stream);
-                        std::thread::spawn(move || run_store_job(job, stream));
-                    }
+                    Ok(job) => enqueue_store_job(job, Arc::clone(response_stream)),
                     Err(err) => {
                         eprintln!("Invalid store_job payload: {err}");
                     }
@@ -2313,6 +2328,45 @@ fn execute_command_from_server(line: &str, response_stream: &Arc<Mutex<AgentIpcS
         }
     } else {
         eprintln!("Failed to parse incoming command payload: {}", line);
+    }
+}
+
+/// One worker runs Store jobs in order. A second compose operation on the same
+/// host while the first is still pulling is how installs used to overlap.
+fn store_job_queue(
+) -> &'static std::sync::mpsc::SyncSender<(StoreJobRequest, Arc<Mutex<AgentIpcStream>>)> {
+    static QUEUE: OnceLock<
+        std::sync::mpsc::SyncSender<(StoreJobRequest, Arc<Mutex<AgentIpcStream>>)>,
+    > = OnceLock::new();
+    QUEUE.get_or_init(|| {
+        let (tx, rx) =
+            std::sync::mpsc::sync_channel::<(StoreJobRequest, Arc<Mutex<AgentIpcStream>>)>(8);
+        std::thread::spawn(move || {
+            while let Ok((job, stream)) = rx.recv() {
+                run_store_job(job, stream);
+            }
+        });
+        tx
+    })
+}
+
+fn enqueue_store_job(job: StoreJobRequest, stream: Arc<Mutex<AgentIpcStream>>) {
+    let job_id = job.id.clone();
+    match store_job_queue().try_send((job, Arc::clone(&stream))) {
+        Ok(()) => {}
+        Err(std::sync::mpsc::TrySendError::Full(_))
+        | Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
+            let msg = StoreJobResultMessage {
+                store_job_result: StoreJobResultPayload {
+                    id: job_id,
+                    success: false,
+                    error: Some("Store worker queue is full".into()),
+                    state: Some("failed".into()),
+                    detail: None,
+                },
+            };
+            write_ipc_json(&stream, &msg);
+        }
     }
 }
 
@@ -2384,6 +2438,22 @@ fn execute_store_job(
         .get(&job.app_id)
         .ok_or_else(|| format!("unknown catalog app {}", job.app_id))?
         .clone();
+    if job.manifest_version.is_empty() || job.manifest_hash.is_empty() {
+        return Err("store job is missing the catalog version or fingerprint".into());
+    }
+    if job.manifest_version != manifest.version {
+        return Err(format!(
+            "catalog version mismatch for {}: server {} agent {}",
+            job.app_id, job.manifest_version, manifest.version
+        ));
+    }
+    let local_hash = amud_store_core::manifest_fingerprint(&manifest);
+    if local_hash != job.manifest_hash {
+        return Err(format!(
+            "catalog fingerprint mismatch for {}: this agent has a different copy of the app",
+            job.app_id
+        ));
+    }
     let driver = amud_store_core::driver_for(&job.driver)?;
     match job.job_action.as_str() {
         "install" | "upgrade" => {
@@ -2396,7 +2466,7 @@ fn execute_store_job(
             Ok((Some("running".into()), None))
         }
         "remove" => {
-            driver.remove(&manifest, &mut |line| send_log(line))?;
+            driver.remove(&manifest, job.delete_volumes, &mut |line| send_log(line))?;
             Ok((Some("removed".into()), None))
         }
         "status" => {
