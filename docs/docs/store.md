@@ -5,11 +5,23 @@ title: AMUD Store
 
 # AMUD Store
 
-AMUD Store installs catalog apps from declarative manifests. Dashboard business logic never branches on Pi-hole, AdGuard Home, or Uptime Kuma IDs.
+AMUD Store browses a live directory of free and open-source self-hosted apps, then installs an app only when a pinned local manifest exists. The page does not hardcode the catalog. Dashboard business logic never branches on individual app IDs.
+
+## Browse catalog
+
+On first open, the server downloads `awesome-selfhosted/awesome-selfhosted-data` and keeps apps that publish a source repository and a free license. The result is cached beside the database as `store-directory.json` and refreshed after 24 hours. Admins can refresh it from the Store page.
+
+| Variable | Purpose |
+| --- | --- |
+| `AMUD_STORE_DIRECTORY_URL` | Override the directory archive URL. Must be `https`, or localhost for a test fixture. |
+| `AMUD_STORE_DIRECTORY=off` | Skip the remote directory and show only local install packages. |
+
+Browsing an app does not install it. Apps without a pinned package can be opened at their source or added to the dashboard as a link to an instance you already run.
 
 ## What v1 ships
 
-- Catalog files under `store-catalog/`
+- Live open-source browse directory
+- Catalog files under `store-catalog/` for pinned installs
 - Docker driver that writes a pinned Compose project and runs `docker compose pull/up/ps/down`
 - Admin GUI at `/store` with dry-run, live job logs, Installed tab, adopt, and register
 - Host CLI: `amud-cli store …` and `scripts/amud-store.sh`

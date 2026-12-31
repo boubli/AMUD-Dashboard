@@ -73,6 +73,7 @@ pub async fn store_page_handler(
             .map(|s| s.as_str())
             .unwrap_or(""),
     );
+    let custom_css = settings.get("custom_css").map(|s| s.as_str()).unwrap_or("");
     let mut result = crate::i18n::render_template(tmpl, &branding.ui_language)
         .replace("/* ROOT_CSS */", &root_css)
         .replace("{{theme_mode}}", &escape_html(&branding.theme_mode))
@@ -80,6 +81,7 @@ pub async fn store_page_handler(
         .replace("{{app_name}}", &escape_html(&branding.app_name))
         .replace("{{app_version}}", app_version)
         .replace("{{csrf_token}}", &escape_html(&csrf_token))
+        .replace("{{custom_css}}", custom_css)
         .replace("{{username}}", &escape_html(&session.username));
     result = apply_app_logo_template(result, &branding.app_logo, &branding.app_name);
     result = apply_branding_head(result, &branding);
@@ -94,10 +96,43 @@ pub async fn store_catalog_handler(
         return (*resp).into_response();
     }
     let catalog = with_db(state.db.clone(), crate::store::catalog_or_load).await;
+    let directory = crate::store_directory::directory_snapshot(false).await;
     match catalog {
         Ok(catalog) => api_json(
             StatusCode::OK,
-            crate::store::catalog_list_json(&catalog, nodes_payload(&state)),
+            crate::store_directory::merged_catalog_json(
+                &catalog,
+                &directory,
+                nodes_payload(&state),
+            ),
+        )
+        .into_response(),
+        Err(err) => {
+            api_json(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": err })).into_response()
+        }
+    }
+}
+
+pub async fn store_directory_refresh_handler(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    if let Err(resp) = admin_json(&headers, &state) {
+        return (*resp).into_response();
+    }
+    if !csrf_ok(&headers, &state) {
+        return csrf_forbidden_response().into_response();
+    }
+    let catalog = with_db(state.db.clone(), crate::store::catalog_or_load).await;
+    let directory = crate::store_directory::directory_snapshot(true).await;
+    match catalog {
+        Ok(catalog) => api_json(
+            StatusCode::OK,
+            crate::store_directory::merged_catalog_json(
+                &catalog,
+                &directory,
+                nodes_payload(&state),
+            ),
         )
         .into_response(),
         Err(err) => {
@@ -115,15 +150,15 @@ pub async fn store_catalog_item_handler(
         return (*resp).into_response();
     }
     let catalog = with_db(state.db.clone(), crate::store::catalog_or_load).await;
+    let directory = crate::store_directory::directory_snapshot(false).await;
     match catalog {
-        Ok(catalog) => match catalog.get(&id) {
-            Some(manifest) => {
-                api_json(StatusCode::OK, crate::store::manifest_json(manifest)).into_response()
+        Ok(catalog) => {
+            match crate::store_directory::directory_item_json(&catalog, &directory, &id) {
+                Some(item) => api_json(StatusCode::OK, item).into_response(),
+                None => api_json(StatusCode::NOT_FOUND, json!({ "error": "unknown app" }))
+                    .into_response(),
             }
-            None => {
-                api_json(StatusCode::NOT_FOUND, json!({ "error": "unknown app" })).into_response()
-            }
-        },
+        }
         Err(err) => {
             api_json(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": err })).into_response()
         }

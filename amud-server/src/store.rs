@@ -134,25 +134,6 @@ pub(crate) fn decrypt_store_inputs(manifest: &Manifest, raw: &str) -> InputValue
     out
 }
 
-pub(crate) fn catalog_list_json(catalog: &Catalog, nodes: Value) -> Value {
-    let apps: Vec<Value> = catalog
-        .apps
-        .iter()
-        .map(|app| {
-            json!({
-                "id": app.id,
-                "name": app.name,
-                "version": app.version,
-                "category": app.category,
-                "icon": app.icon,
-                "description": app.description,
-                "targets": app.targets,
-            })
-        })
-        .collect();
-    json!({ "apps": apps, "nodes": nodes })
-}
-
 pub(crate) fn manifest_json(manifest: &Manifest) -> Value {
     json!({
         "id": manifest.id,
@@ -858,14 +839,17 @@ mod tests {
     }
 
     #[test]
-    fn catalog_list_shape_includes_starter_apps() {
+    fn catalog_list_includes_local_packages_without_a_remote_directory() {
         let conn = test_db();
         let catalog = reload_catalog(&conn).expect("catalog");
-        let payload = catalog_list_json(&catalog, json!([]));
+        let payload = crate::store_directory::merged_catalog_json(
+            &catalog,
+            &crate::store_directory::DirectoryStatus::default(),
+            json!([]),
+        );
         let apps = payload["apps"].as_array().unwrap();
-        assert!(apps.iter().any(|a| a["id"] == "pihole"));
-        assert!(apps.iter().any(|a| a["id"] == "adguard-home"));
-        assert!(apps.iter().any(|a| a["id"] == "uptime-kuma"));
+        assert!(!apps.is_empty());
+        assert!(apps.iter().all(|app| app["installable"] == true));
         assert!(payload.get("nodes").is_some());
         assert!(apps[0].get("targets").is_some());
     }

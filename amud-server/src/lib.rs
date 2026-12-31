@@ -90,6 +90,7 @@ pub mod smart_home {
     pub async fn start_ha_polling(_state: Arc<crate::models::AppState>) {}
 }
 pub mod store;
+pub mod store_directory;
 pub mod telemetry_broadcast;
 pub mod templates;
 pub mod totp;
@@ -652,6 +653,10 @@ pub fn build_app_router(state: Arc<AppState>) -> Router {
         .route("/store", get(store_page_handler))
         .route("/api/store/catalog", get(store_catalog_handler))
         .route("/api/store/catalog/:id", get(store_catalog_item_handler))
+        .route(
+            "/api/store/directory/refresh",
+            post(store_directory_refresh_handler),
+        )
         .route("/api/store/dry-run", post(store_dry_run_handler))
         .route("/api/store/install", post(store_install_handler))
         .route("/api/store/upgrade", post(store_upgrade_handler))

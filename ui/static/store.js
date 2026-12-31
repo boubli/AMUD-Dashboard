@@ -1,13 +1,23 @@
 (function () {
     const csrf = document.querySelector('meta[name="csrf-token"]')?.content || "";
+    const copy = document.getElementById("store-copy")?.dataset || {};
+    const PAGE = 48;
     const state = {
         catalog: [],
         nodes: [],
+        categories: [],
         selected: null,
         tab: "catalog",
+        filter: "all",
+        category: "",
+        shown: PAGE,
     };
 
     function $(id) { return document.getElementById(id); }
+
+    function t(key, fallback) {
+        return copy[key] || fallback;
+    }
 
     async function api(path, options) {
         const opts = options || {};
@@ -35,37 +45,143 @@
         return inputs;
     }
 
-    function renderCatalog() {
+    function mark(el, app) {
+        el.innerHTML = "";
+        if (app.icon && (app.icon.startsWith("/") || app.icon.startsWith("https://"))) {
+            const img = document.createElement("img");
+            img.alt = "";
+            img.src = app.icon;
+            img.addEventListener("error", () => {
+                img.remove();
+                el.textContent = (app.name || "?").slice(0, 1).toUpperCase();
+            });
+            el.appendChild(img);
+        } else {
+            el.textContent = (app.name || "?").slice(0, 1).toUpperCase();
+        }
+    }
+
+    function visibleApps() {
         const q = ($("store-search").value || "").toLowerCase();
+        return state.catalog.filter((app) => {
+            if (state.filter === "docker" && !app.docker) return false;
+            if (state.filter === "installable" && !app.installable) return false;
+            if (state.category && app.category !== state.category) return false;
+            if (!q) return true;
+            const hay = [app.name, app.description, app.category, (app.licenses || []).join(" "), (app.platforms || []).join(" ")]
+                .join(" ")
+                .toLowerCase();
+            return hay.includes(q);
+        });
+    }
+
+    function renderCategories() {
+        const root = $("store-categories");
+        root.innerHTML = "";
+        const counts = {};
+        state.catalog.forEach((app) => {
+            counts[app.category] = (counts[app.category] || 0) + 1;
+        });
+        const all = document.createElement("button");
+        all.type = "button";
+        all.className = "store-category" + (state.category ? "" : " is-active");
+        all.innerHTML = "<span></span><span></span>";
+        all.querySelector("span").textContent = t("all", "All");
+        all.querySelectorAll("span")[1].textContent = String(state.catalog.length);
+        all.addEventListener("click", () => {
+            state.category = "";
+            state.shown = PAGE;
+            renderCategories();
+            renderCatalog();
+        });
+        root.appendChild(all);
+        Object.keys(counts).sort((a, b) => a.localeCompare(b)).forEach((category) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "store-category" + (state.category === category ? " is-active" : "");
+            btn.innerHTML = "<span></span><span></span>";
+            btn.querySelector("span").textContent = category;
+            btn.querySelectorAll("span")[1].textContent = String(counts[category]);
+            btn.addEventListener("click", () => {
+                state.category = category;
+                state.shown = PAGE;
+                renderCategories();
+                renderCatalog();
+            });
+            root.appendChild(btn);
+        });
+    }
+
+    function renderCatalog() {
+        const apps = visibleApps();
         const grid = $("store-grid");
         grid.innerHTML = "";
-        state.catalog
-            .filter((app) => !q || (app.name + " " + app.description + " " + app.category).toLowerCase().includes(q))
-            .forEach((app) => {
-                const card = document.createElement("article");
-                card.className = "glass-panel store-card";
-                card.innerHTML = `<img alt=""><h3></h3><p class="store-muted"></p><button type="button" class="glass-panel topbar-action">Open</button>`;
-                const icon = card.querySelector("img");
-                if (app.icon && (app.icon.startsWith("/") || app.icon.startsWith("https://"))) {
-                    icon.src = app.icon;
-                } else {
-                    icon.hidden = true;
-                }
-                card.querySelector("h3").textContent = app.name;
-                card.querySelector("p").textContent = app.description;
-                card.querySelector("button").addEventListener("click", () => openApp(app.id));
-                grid.appendChild(card);
-            });
-        if (window.lucide) lucide.createIcons();
+        apps.slice(0, state.shown).forEach((app) => {
+            const card = document.createElement("article");
+            card.className = "glass-panel store-card";
+            card.innerHTML = `<div class="store-card-top"><div class="store-mark"></div><div><h3></h3><div class="store-muted"></div></div></div><p></p><div class="store-card-foot"><span class="store-badge"></span><span class="store-badge"></span></div>`;
+            mark(card.querySelector(".store-mark"), app);
+            card.querySelector("h3").textContent = app.name;
+            card.querySelector(".store-muted").textContent = app.category || "";
+            card.querySelector("p").textContent = app.description || "";
+            const badges = card.querySelectorAll(".store-badge");
+            badges[0].textContent = app.installable ? t("ready", "Ready to install") : t("browse", "Browse");
+            if (app.installable) badges[0].classList.add("is-ready");
+            badges[1].textContent = app.docker ? t("docker", "Docker") : ((app.licenses || [])[0] || "");
+            card.addEventListener("click", () => openApp(app.id));
+            grid.appendChild(card);
+        });
+        $("store-more").hidden = apps.length <= state.shown;
+        $("store-empty").hidden = apps.length !== 0;
+        $("store-count").textContent = String(state.catalog.length);
+        $("store-ready-count").textContent = String(state.catalog.filter((app) => app.installable).length);
+    }
+
+    function renderMeta(manifest) {
+        const meta = $("store-detail-meta");
+        meta.innerHTML = "";
+        const bits = [];
+        if (manifest.version) bits.push(manifest.version);
+        (manifest.licenses || []).forEach((license) => bits.push(license));
+        if (manifest.docker) bits.push(t("docker", "Docker"));
+        bits.forEach((text) => {
+            const span = document.createElement("span");
+            span.className = "store-badge";
+            span.textContent = text;
+            meta.appendChild(span);
+        });
+        const links = $("store-detail-links");
+        links.innerHTML = "";
+        [["source", manifest.source, t("source", "Source")], ["website", manifest.website, t("website", "Website")]].forEach((item) => {
+            if (!item[1] || !(item[1].startsWith("https://") || item[1].startsWith("http://"))) return;
+            const a = document.createElement("a");
+            a.href = item[1];
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.textContent = item[2];
+            links.appendChild(a);
+        });
     }
 
     async function openApp(id) {
         const manifest = await api("/api/store/catalog/" + encodeURIComponent(id));
         state.selected = manifest;
         $("store-detail").hidden = false;
-        $("store-detail-title").textContent = manifest.name + " " + manifest.version;
-        $("store-detail-desc").textContent = manifest.description;
-        renderForm();
+        $("store-detail-title").textContent = manifest.name;
+        $("store-detail-category").textContent = manifest.category || "";
+        $("store-detail-desc").textContent = manifest.description || "";
+        mark($("store-detail-mark"), manifest);
+        renderMeta(manifest);
+        const installable = Boolean(manifest.installable);
+        $("store-install-panel").hidden = !installable;
+        $("store-link-panel").hidden = installable;
+        if (installable) {
+            renderForm();
+            updateNodeState();
+        } else {
+            $("store-link-name").value = manifest.name || "";
+            $("store-link-url").value = "";
+        }
         $("store-plan").hidden = true;
     }
 
@@ -145,7 +261,7 @@
         try {
             if ($("store-dry-run").checked) {
                 await preview();
-                if (!window.confirm("Proceed with install on " + selectedNode() + "?")) return;
+                if (!window.confirm(t("proceed", "Proceed with install on") + " " + selectedNode() + "?")) return;
             }
             const result = await api("/api/store/install", {
                 method: "POST",
@@ -182,34 +298,76 @@
         }
     }
 
-    async function loadCatalog() {
-        const data = await api("/api/store/catalog");
+    async function addLink(event) {
+        event.preventDefault();
+        const body = new URLSearchParams();
+        body.set("csrf_token", csrf);
+        body.set("name", $("store-link-name").value);
+        body.set("url", $("store-link-url").value);
+        body.set("category", state.selected.category || "General");
+        body.set("description", state.selected.description || "");
+        body.set("icon", state.selected.icon || "");
+        const res = await fetch("/apps", {
+            method: "POST",
+            headers: { "X-CSRF-Token": csrf },
+            body,
+            credentials: "same-origin",
+            redirect: "follow",
+        });
+        if (!res.ok) {
+            logLine("Could not add the dashboard link.\n");
+            return;
+        }
+        logLine(t("linkAdded", "Dashboard link added.") + "\n");
+    }
+
+    function applyCatalog(data) {
         state.catalog = data.apps || [];
         state.nodes = data.nodes || [];
+        state.categories = data.categories || [];
         const select = $("store-node");
+        const previous = select.value;
         select.innerHTML = "";
         const nodes = state.nodes.length ? state.nodes : [{ id: "Local", store: false }];
         nodes.forEach((node) => {
             const opt = document.createElement("option");
             opt.value = node.id;
-            opt.textContent = node.id + (node.store ? " · Store ready" : " · Store unavailable");
+            opt.textContent = node.id + " · " + (node.store ? t("storeReady", "Store ready") : t("storeUnavailable", "Store unavailable"));
             select.appendChild(opt);
         });
-        const ready = nodes.find((node) => node.store);
-        if (ready) select.value = ready.id;
+        if (previous && nodes.some((node) => node.id === previous)) {
+            select.value = previous;
+        } else {
+            const ready = nodes.find((node) => node.store);
+            if (ready) select.value = ready.id;
+        }
+        const directory = data.directory || {};
+        if (directory.error && directory.stale) {
+            $("store-directory-state").textContent = t("offline", "Showing the last saved catalog");
+        } else if (directory.error) {
+            $("store-directory-state").textContent = directory.error;
+        } else {
+            $("store-directory-state").textContent = directory.count
+                ? t("directory", "Open-source directory")
+                : t("loading", "Loading catalog");
+        }
         updateNodeState();
+        renderCategories();
         renderCatalog();
     }
 
-    // Installing needs an agent that reports the `store` capability (Docker,
-    // the Compose plugin and the catalog). Adopting only writes to AMUD.
+    async function loadCatalog() {
+        $("store-directory-state").textContent = t("loading", "Loading catalog");
+        applyCatalog(await api("/api/store/catalog"));
+    }
+
     function updateNodeState() {
         const node = state.nodes.find((n) => n.id === selectedNode());
         const ready = Boolean(node && node.store);
-        $("store-install").disabled = !ready;
-        $("store-install").title = ready
-            ? ""
-            : "This node cannot run Store jobs. Its agent needs Docker, the Docker Compose plugin and the Store catalog.";
+        const install = $("store-install");
+        if (!install) return;
+        install.disabled = !ready;
+        install.title = ready ? "" : t("nodeBlocked", "This node cannot run Store jobs. Its agent needs Docker, the Docker Compose plugin and the Store catalog.");
     }
 
     async function loadInstalled() {
@@ -219,10 +377,10 @@
         (data.installed || []).forEach((row) => {
             const el = document.createElement("div");
             el.className = "glass-panel store-row";
-            el.innerHTML = `<div><strong></strong><div class="store-muted"></div></div><div class="store-toolbar"></div>`;
+            el.innerHTML = `<div><strong></strong><div class="store-muted"></div></div><div class="store-actions"></div>`;
             el.querySelector("strong").textContent = row.app_id;
             el.querySelector(".store-muted").textContent = row.node_id + " · " + row.status + (row.adopted ? " · adopted" : "");
-            const actions = el.querySelector(".store-toolbar");
+            const actions = el.querySelector(".store-actions");
             if (!row.adopted) {
                 actions.appendChild(actionBtn("Status", () => runInstalled("status", row)));
                 actions.appendChild(actionBtn("Upgrade", () => runInstalled("upgrade", row)));
@@ -234,7 +392,10 @@
             root.appendChild(el);
         });
         if (!(data.installed || []).length) {
-            root.innerHTML = `<p class="store-muted">No Store apps on the lockfile yet.</p>`;
+            const empty = document.createElement("p");
+            empty.className = "store-empty";
+            empty.textContent = t("emptyInstalled", "No Store apps on the lockfile yet.");
+            root.appendChild(empty);
         }
     }
 
@@ -315,17 +476,52 @@
     document.querySelectorAll("[data-tab]").forEach((btn) => {
         btn.addEventListener("click", () => {
             state.tab = btn.getAttribute("data-tab");
+            document.querySelectorAll("[data-tab]").forEach((tab) => {
+                tab.classList.toggle("is-active", tab === btn);
+            });
             $("store-catalog-tab").hidden = state.tab !== "catalog";
             $("store-installed-tab").hidden = state.tab !== "installed";
             if (state.tab === "installed") loadInstalled();
         });
     });
-    $("store-search").addEventListener("input", renderCatalog);
+    document.querySelectorAll("[data-filter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            state.filter = btn.getAttribute("data-filter");
+            state.shown = PAGE;
+            document.querySelectorAll("[data-filter]").forEach((chip) => {
+                chip.classList.toggle("is-active", chip === btn);
+            });
+            renderCatalog();
+        });
+    });
+    $("store-search").addEventListener("input", () => {
+        state.shown = PAGE;
+        renderCatalog();
+    });
     $("store-node").addEventListener("change", updateNodeState);
     $("store-advanced").addEventListener("change", renderForm);
     $("store-preview").addEventListener("click", () => preview().catch((err) => logLine(String(err.message || err) + "\n")));
     $("store-install").addEventListener("click", install);
     $("store-adopt").addEventListener("click", adopt);
+    $("store-link-panel").addEventListener("submit", (event) => {
+        addLink(event).catch((err) => logLine(String(err.message || err) + "\n"));
+    });
+    $("store-detail-close").addEventListener("click", () => {
+        $("store-detail").hidden = true;
+        state.selected = null;
+    });
+    $("store-more").addEventListener("click", () => {
+        state.shown += PAGE;
+        renderCatalog();
+    });
+    $("store-refresh").addEventListener("click", async () => {
+        try {
+            $("store-directory-state").textContent = t("loading", "Loading catalog");
+            applyCatalog(await api("/api/store/directory/refresh", { method: "POST", body: "{}" }));
+        } catch (err) {
+            logLine(String(err.message || err) + "\n");
+        }
+    });
 
     loadCatalog().catch((err) => logLine(String(err.message || err) + "\n"));
     loadInstalled().catch(() => {});
