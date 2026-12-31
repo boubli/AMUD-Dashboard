@@ -176,6 +176,7 @@ jobs:
             dist/store-catalog.tar.gz
             dist/SHA256SUMS
             setup-amud.sh
+            setup-linux.sh
             update-amud.sh
             uninstall-amud.sh
         env:

@@ -557,8 +557,10 @@ pub async fn account_security_page(
     let Some(session) = get_session(&headers, &state.sessions) else {
         return Redirect::to("/login").into_response();
     };
+    if session.role == "Admin" {
+        return Redirect::to("/admin/settings?tab=security").into_response();
+    }
     let csrf = csrf_token_for_session(&headers, &state.sessions);
-    let _ = session;
     html_response(render_auth_html(
         &state,
         &csp.0,

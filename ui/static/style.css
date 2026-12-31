@@ -1895,6 +1895,31 @@ body::-webkit-scrollbar-button {
     -webkit-appearance: none;
 }
 
+.add-app-choice {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin-top: 1rem;
+}
+.add-app-choice-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 1rem 1.1rem;
+    text-align: left;
+    text-decoration: none;
+    color: inherit;
+    cursor: pointer;
+    border: 1px solid var(--border-card);
+    background: transparent;
+    font: inherit;
+}
+.add-app-choice-card span {
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+    line-height: 1.4;
+}
+
 .modal {
     position: fixed;
     top: 50%;

@@ -1969,6 +1969,11 @@ fn render_auth_buttons(
         return status_link.to_string();
     }
     if let Some(ref sess) = session {
+        let guest_settings_btn = if sess.role != "Admin" {
+            r#"<a href="/account/security" class="glass-panel topbar-action"><i data-lucide="sliders-horizontal"></i> Settings</a>"#
+        } else {
+            ""
+        };
         let admin_settings_btn = if sess.role == "Admin" {
             match mode {
                 PageMode::Feeds => {
@@ -1983,7 +1988,7 @@ fn render_auth_buttons(
                 }
                 PageMode::Dashboard => {
                     r#"
-            <button type="button" class="glass-panel topbar-action topbar-action--cta btn-admin" @click="addAppModalOpen = true; appIconUrl = ''; newApp = { integration_type: '', api_key: '', card_span: '1x1', show_container_metrics: true, guest_visible: true, embed_mode: 'link', show_integration_metrics: true, integration_visible_metrics: [] };">
+            <button type="button" class="glass-panel topbar-action topbar-action--cta btn-admin" @click="addAppModalOpen = true; addAppStep = 'choose'; appIconUrl = ''; newApp = { integration_type: '', api_key: '', card_span: '1x1', show_container_metrics: true, guest_visible: true, embed_mode: 'link', show_integration_metrics: true, integration_visible_metrics: [] };">
                 <i data-lucide="plus"></i> Add App
             </button>
             <a href="/admin/settings" class="glass-panel topbar-action btn-admin">
@@ -1998,9 +2003,7 @@ fn render_auth_buttons(
         format!(
             r#"
             {}
-            <a href="/account/security" class="glass-panel topbar-action">
-                <i data-lucide="smartphone"></i> Account security
-            </a>
+            {}
             <form action="/logout" method="POST" style="margin:0; display:inline-flex;">
                 <input type="hidden" name="csrf_token" value="{}">
                 <button type="submit" class="glass-panel topbar-action">
@@ -2009,6 +2012,7 @@ fn render_auth_buttons(
             </form>
             "#,
             admin_settings_btn,
+            guest_settings_btn,
             csrf_attr,
             escape_html(&sess.username)
         )

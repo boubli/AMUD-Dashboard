@@ -47,7 +47,7 @@
     <style id="amud-custom-css">{{custom_css}}</style>
     <link rel="stylesheet" href="/static/theme-guards.css?v={{app_version}}">
 </head>
-<body data-theme-id="{{active_theme_id}}" x-data="{ addAppModalOpen: false, editAppModalOpen: false, appIconUrl: '', newApp: { integration_type: '', api_key: '', card_span: '1x1', show_container_metrics: true, guest_visible: true, embed_mode: 'link', show_integration_metrics: true, integration_visible_metrics: [] }, editApp: { id: '', name: '', url: '', icon: '', description: '', category: '', node_tag: '', mac_address: '', integration_type: '', api_key: '', card_span: '1x1', show_container_metrics: true, guest_visible: true, embed_mode: 'link', show_integration_metrics: true, integration_visible_metrics: [] } }" class="theme-{{active_theme_id}} {{video_bg_class}} {{body_page_class}}">
+<body data-theme-id="{{active_theme_id}}" x-data="{ addAppModalOpen: false, addAppStep: 'choose', editAppModalOpen: false, appIconUrl: '', newApp: { integration_type: '', api_key: '', card_span: '1x1', show_container_metrics: true, guest_visible: true, embed_mode: 'link', show_integration_metrics: true, integration_visible_metrics: [] }, editApp: { id: '', name: '', url: '', icon: '', description: '', category: '', node_tag: '', mac_address: '', integration_type: '', api_key: '', card_span: '1x1', show_container_metrics: true, guest_visible: true, embed_mode: 'link', show_integration_metrics: true, integration_visible_metrics: [] } }" class="theme-{{active_theme_id}} {{video_bg_class}} {{body_page_class}}">
     {{video_bg_element}}
     {{update_banner}}
     <div class="dashboard-container">
@@ -290,7 +290,18 @@
             </button>
         </div>
 
-        <form action="/apps" method="POST" class="settings-form">
+        <div x-show="addAppStep === 'choose'" class="add-app-choice">
+            <button type="button" class="glass-panel add-app-choice-card" @click="addAppStep = 'link'">
+                <strong>Add a link</strong>
+                <span>Name, URL, and an optional integration. The card is added to the dashboard.</span>
+            </button>
+            <a href="/store" class="glass-panel add-app-choice-card">
+                <strong>Install from Store</strong>
+                <span>Download and install a catalog app on a node, then register its card.</span>
+            </a>
+        </div>
+
+        <form action="/apps" method="POST" class="settings-form" x-show="addAppStep === 'link'">
             <input type="hidden" name="csrf_token" value="{{csrf_token}}">
             <div class="form-group">
                 <label for="add-app-name">Name</label>
@@ -584,7 +595,7 @@
             </details>
 
             <div class="drawer-footer">
-                <button type="button" class="btn btn-secondary" @click="addAppModalOpen = false">Cancel</button>
+                <button type="button" class="btn btn-secondary" @click="addAppStep = 'choose'">Back</button>
                 <button type="submit" class="btn btn-primary">Add App</button>
             </div>
         </form>

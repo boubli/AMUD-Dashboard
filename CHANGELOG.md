@@ -8,7 +8,7 @@ All notable changes to AMUD Dashboard are documented here and on the docs site.
 
 ---
 
-## Unreleased
+## [1.9.9](https://github.com/boubli/AMUD-Dashboard/releases/tag/v1.9.9) — 2026-12-31
 
 ### Added
 - AMUD-hosted TOTP 2FA and recovery codes for local accounts (Admin required, Guest optional)
@@ -16,6 +16,7 @@ All notable changes to AMUD Dashboard are documented here and on the docs site.
 - AMUD Store v1: declarative catalog, Docker installs through the agent, admin GUI, and `amud-cli`
 - `amud-cli store verify` and `amud-cli store preflight`; the Docker image now includes the Docker CLI and Compose plugin for Store installs
 - Proxmox installer and updater ship the Store catalog and `amud-cli`
+- Add App asks whether to install from the Store or add a link with an optional integration
 
 ### Security
 - Agent IPC uses a mutual handshake: the agent checks that the dashboard knows the shared secret before it sends telemetry or accepts a command
@@ -37,6 +38,7 @@ All notable changes to AMUD Dashboard are documented here and on the docs site.
 - The Proxmox installer refuses to destroy an existing container, stores the agent secret in a 0600 environment file, and no longer writes passwords to the MOTD
 - Store passwords stay out of the Compose file, remove keeps volumes unless you ask to delete them, and the lockfile is written only after a job succeeds
 - Secret fields are not stored when encryption fails
+- Account security is under Settings. Guests open the same two-factor page from Settings, because the admin Settings page stays admin-only
 
 ### Fixed
 - Store adopt validates inputs, normalises the card URL, hides the card from guests, and replaces `127.0.0.1` with the node address

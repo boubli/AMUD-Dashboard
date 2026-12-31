@@ -13,6 +13,7 @@ Items move between **Now**, **Next**, and **Later** as reality hits. Recently sh
 
 ## Recently shipped (v1.9.x / late v1.8.x)
 
+- **v1.9.9** — AMUD Store, account security in Settings, and Add App link or install
 - **v1.9.8** — Lockfile security patch (`serde_json`); remove Security audit workflow
 - **v1.9.7** — Lockfile security patch (`cookie`, `url`, `pin-project-lite`)
 - **v1.9.6** — French UI, Catppuccin Frappé, SiteWatcher Custom API preset, rusqlite/SQLite security bump

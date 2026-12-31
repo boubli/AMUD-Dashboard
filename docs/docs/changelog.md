@@ -5,13 +5,16 @@ title: Changelog
 
 # Changelog
 
-## Unreleased
+## v1.9.9 — Store, account security, and Add App
+
+**2026-12-31** · [Release notes](https://github.com/boubli/AMUD-Dashboard/releases/tag/v1.9.9)
 
 ### Added
 - **AMUD-hosted TOTP 2FA** — authenticator codes and one-time recovery codes for local accounts. Admin enrollment is required; Guest 2FA is optional. LDAP and OIDC stay on the identity provider’s MFA.
 - **Self-service password reset** — `/reset-password` accepts a username plus TOTP or an unused recovery code when 2FA is enabled. The CLI reset remains the last resort.
 - **AMUD Store v1** — declarative `store-catalog` manifests, Docker driver executed by `amud-agent`, admin `/store` GUI with dry-run and live logs, adopt/register separation, and `amud-cli store`.
 - **Store prerequisites are checked, not assumed** — `amud-cli store verify` validates a catalog and `amud-cli store preflight` checks a host. The Docker image carries the Docker CLI and Compose plugin, and the Proxmox installer and updater ship the catalog and `amud-cli`.
+- **Add App** — choose a Store install or the usual link, URL, and integration form.
 
 ### Security
 - **Mutual agent handshake** — the agent verifies the dashboard before sending telemetry or accepting commands. Plain remote TCP is refused unless TLS is on or `AMUD_AGENT_ALLOW_PLAINTEXT=1` is set on both sides. **Breaking** for `AMUD_AGENT_TCP_LISTEN=0.0.0.0:8050` without TLS.
@@ -25,6 +28,7 @@ title: Changelog
 - **Store state** — passwords are passed to Compose from a private env file, remove keeps volumes by default, the lockfile is written only after success, and an upgrade reuses the inputs saved at install. Adopted cards are not guest-visible, and loopback card URLs are rewritten to the node address.
 - **Lean default build** — RSS, extra integrations, media polling, smart home, LDAP, OIDC, importers, and self-update are Cargo features and are off unless enabled. Release binaries use `full`. The Docker image enables the same set except self-update. `amud-cli import` replaces the in-process Homepage and Homarr parsers. A telemetry-only agent is built without the `store` feature.
 - **Packaging** — release binaries are static musl builds, the image workflow includes arm64, and `setup-linux.sh` installs a tagged release. Memory limits in the units were not remeasured on Linux here.
+- **Account security** — password and two-factor controls are under **Settings → Account security**. Guests use Settings to open the two-factor page.
 
 ### Fixed
 - Secret writes abort when encryption fails instead of storing plaintext.
