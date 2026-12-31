@@ -56,6 +56,7 @@ WORKDIR /app
 COPY --from=builder /out/bin/amud-server /app/amud-server
 COPY --from=builder /out/bin/amud-agent /app/amud-agent
 COPY --from=builder /usr/src/amud/ui /app/ui
+COPY --from=builder /usr/src/amud/store-catalog /app/store-catalog
 COPY --from=builder /out/data /app/data
 COPY docker/docker-entrypoint.sh /docker-entrypoint.sh
 RUN chmod +x /docker-entrypoint.sh && \

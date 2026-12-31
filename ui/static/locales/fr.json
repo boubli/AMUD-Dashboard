@@ -373,5 +373,20 @@
   "Scan the new QR code, then confirm with a current authenticator code.": "Scannez le nouveau QR code, puis confirmez avec un code d’authentification actuel.",
   "Return to Dashboard": "Revenir au tableau de bord",
   "Admin accounts must keep TOTP enabled. Manage the authenticator app and recovery codes on the account security page.": "Les comptes administrateur doivent conserver TOTP activé. Gérez l’application d’authentification et les codes de récupération sur la page de sécurité du compte.",
-  "Manage two-factor authentication": "Gérer l’authentification à deux facteurs"
+  "Manage two-factor authentication": "Gérer l’authentification à deux facteurs",
+  "Store": "Boutique",
+  "Install or adopt catalog apps without leaving AMUD.": "Installez ou adoptez des applications du catalogue sans quitter AMUD.",
+  "Catalog": "Catalogue",
+  "Installed": "Installées",
+  "Search catalog": "Rechercher dans le catalogue",
+  "Advanced": "Avancé",
+  "Dry-run first": "Aperçu d’abord",
+  "Register dashboard card after install": "Créer la carte du tableau de bord après l’installation",
+  "Preview": "Aperçu",
+  "Install": "Installer",
+  "Adopt existing": "Adopter une instance existante",
+  "Job log": "Journal de la tâche",
+  "No job running.": "Aucune tâche en cours.",
+  "Adopt URL": "URL d’adoption",
+  "Adopt secret": "Secret d’adoption"
 }

@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="{{ui_language}}" data-theme="{{theme_mode}}" data-theme-id="{{active_theme_id}}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>{{t:Store}} - {{app_name}}</title>
+    <link rel="icon" href="{{favicon_url}}" type="{{favicon_type}}">
+    <meta name="csrf-token" content="{{csrf_token}}">
+    <link rel="stylesheet" href="/static/style.css?v={{app_version}}">
+    <script src="/static/vendor/lucide.min.js"></script>
+    <!-- I18N_CONFIG -->
+    <script src="/static/i18n.js?v={{app_version}}"></script>
+    <script src="/static/theme-engine.js?v={{app_version}}"></script>
+    <style>
+        :root { /* ROOT_CSS */ }
+        body.store-page { min-height: 100vh; }
+        .store-shell { max-width: 1200px; margin: 0 auto; padding: 1.5rem; }
+        .store-top { display: flex; justify-content: space-between; gap: 1rem; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; }
+        .store-tabs, .store-toolbar { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+        .store-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 1rem; }
+        .store-card { padding: 1rem; display: flex; flex-direction: column; gap: 0.6rem; }
+        .store-card img { width: 36px; height: 36px; object-fit: contain; }
+        .store-card h3 { margin: 0; }
+        .store-muted { opacity: 0.75; font-size: 0.9rem; }
+        .store-form { display: grid; gap: 0.75rem; }
+        .store-form label { display: grid; gap: 0.3rem; font-size: 0.9rem; }
+        .store-form input, .store-form select, .store-search { padding: 0.55rem 0.7rem; border-radius: 10px; border: 1px solid rgba(255,255,255,0.12); background: rgba(0,0,0,0.2); color: inherit; }
+        .store-log { font-family: "JetBrains Mono", monospace; font-size: 0.8rem; white-space: pre-wrap; max-height: 280px; overflow: auto; padding: 0.8rem; }
+        .store-drawer { margin-top: 1rem; }
+        .store-installed { display: grid; gap: 0.75rem; }
+        .store-row { display: flex; justify-content: space-between; gap: 1rem; align-items: center; padding: 0.9rem 1rem; flex-wrap: wrap; }
+        [hidden] { display: none !important; }
+    </style>
+    <link rel="stylesheet" href="/static/theme-guards.css?v={{app_version}}">
+</head>
+<body class="store-page">
+    <div class="store-shell">
+        <div class="store-top">
+            <div>
+                <h1>{{app_name}} {{t:Store}}</h1>
+                <p class="store-muted">{{t:Install or adopt catalog apps without leaving AMUD.}}</p>
+            </div>
+            <div class="store-toolbar">
+                <a href="/" class="glass-panel topbar-action"><i data-lucide="arrow-left"></i> {{t:Dashboard}}</a>
+            </div>
+        </div>
+        <div class="store-tabs">
+            <button type="button" class="glass-panel topbar-action" data-tab="catalog">{{t:Catalog}}</button>
+            <button type="button" class="glass-panel topbar-action" data-tab="installed">{{t:Installed}}</button>
+        </div>
+        <section id="store-catalog-tab">
+            <p>
+                <input id="store-search" class="store-search" type="search" placeholder="{{t:Search catalog}}">
+                <select id="store-node" class="store-search"></select>
+            </p>
+            <div id="store-grid" class="store-grid"></div>
+            <div id="store-detail" class="glass-panel store-drawer" hidden>
+                <h2 id="store-detail-title"></h2>
+                <p id="store-detail-desc" class="store-muted"></p>
+                <form id="store-form" class="store-form"></form>
+                <div class="store-form">
+                    <label>{{t:Adopt URL}} <input id="store-adopt-url" type="text" placeholder="http://127.0.0.1:8081"></label>
+                    <label>{{t:Adopt secret}} <input id="store-adopt-secret" type="password"></label>
+                </div>
+                <p>
+                    <label><input type="checkbox" id="store-advanced"> {{t:Advanced}}</label>
+                    <label><input type="checkbox" id="store-dry-run" checked> {{t:Dry-run first}}</label>
+                    <label><input type="checkbox" id="store-register" checked> {{t:Register dashboard card after install}}</label>
+                </p>
+                <div class="store-toolbar">
+                    <button type="button" class="glass-panel topbar-action" id="store-preview">{{t:Preview}}</button>
+                    <button type="button" class="glass-panel topbar-action topbar-action--cta" id="store-install">{{t:Install}}</button>
+                    <button type="button" class="glass-panel topbar-action" id="store-adopt">{{t:Adopt existing}}</button>
+                </div>
+                <pre id="store-plan" class="store-log" hidden></pre>
+            </div>
+        </section>
+        <section id="store-installed-tab" hidden>
+            <div id="store-installed" class="store-installed"></div>
+        </section>
+        <div class="glass-panel store-drawer">
+            <h2>{{t:Job log}}</h2>
+            <pre id="store-log" class="store-log">{{t:No job running.}}</pre>
+        </div>
+    </div>
+    <script src="/static/store.js?v={{app_version}}" nonce="{{csp_nonce}}"></script>
+    <script nonce="{{csp_nonce}}">
+        if (window.lucide) { lucide.createIcons(); }
+    </script>
+</body>
+</html>

@@ -1,0 +1,212 @@
+use amud_store_core::{
+    catalog_dir, driver_for, dry_run_plan, load_catalog, validate_inputs, InputValues,
+};
+use std::env;
+use std::io::{self, Write};
+
+fn main() {
+    if let Err(err) = run() {
+        eprintln!("{err}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), String> {
+    let mut args: Vec<String> = env::args().skip(1).collect();
+    if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
+        print_help();
+        return Ok(());
+    }
+    if args[0] != "store" {
+        return Err(
+            "usage: amud-cli store <list|show|dry-run|install|status|upgrade|remove>".into(),
+        );
+    }
+    args.remove(0);
+    let catalog = load_catalog(&catalog_dir())?;
+    let cmd = args.first().map(String::as_str).unwrap_or("list");
+    match cmd {
+        "list" => {
+            for app in &catalog.apps {
+                println!(
+                    "{}\t{}\t{}\t{}",
+                    app.id,
+                    app.version,
+                    app.category,
+                    app.targets.join(",")
+                );
+            }
+            Ok(())
+        }
+        "show" => {
+            let id = args.get(1).ok_or("usage: amud-cli store show <id>")?;
+            let app = catalog.get(id).ok_or_else(|| format!("unknown app {id}"))?;
+            println!("{} ({})", app.name, app.version);
+            println!("{}", app.description);
+            println!("targets: {}", app.targets.join(", "));
+            for input in &app.inputs {
+                println!(
+                    "  {} [{}] default={}",
+                    input.id,
+                    input.input_type,
+                    input.default.clone().unwrap_or_default()
+                );
+            }
+            Ok(())
+        }
+        "dry-run" | "install" | "upgrade" => {
+            let id = args.get(1).ok_or("missing app id")?.clone();
+            let driver = flag_value(&args, "--driver").unwrap_or_else(|| "docker".into());
+            let app = catalog
+                .get(&id)
+                .ok_or_else(|| format!("unknown app {id}"))?
+                .clone();
+            let mut inputs = parse_sets(&args);
+            if cmd != "dry-run" {
+                inputs = prompt_inputs(&app, inputs)?;
+            } else {
+                inputs = fill_defaults(&app, inputs);
+            }
+            let inputs = validate_inputs(&app, &inputs)?;
+            if cmd == "dry-run" {
+                let plan = dry_run_plan(&app, &driver, &inputs)?;
+                println!("{}", serde_json::to_string_pretty(&plan).unwrap());
+                return Ok(());
+            }
+            let plan = dry_run_plan(&app, &driver, &inputs)?;
+            println!("Dry-run preview:");
+            for command in &plan.commands {
+                println!("  {command}");
+            }
+            if !confirm("Proceed with install? [y/N] ")? {
+                return Err("cancelled".into());
+            }
+            let driver = driver_for(&driver)?;
+            if cmd == "upgrade" {
+                driver.upgrade(&app, &inputs, &mut |line| println!("{line}"))
+            } else {
+                driver.install(&app, &inputs, &mut |line| println!("{line}"))
+            }
+        }
+        "status" | "remove" => {
+            let id = args.get(1).ok_or("missing app id")?;
+            let driver_name = flag_value(&args, "--driver").unwrap_or_else(|| "docker".into());
+            let app = catalog.get(id).ok_or_else(|| format!("unknown app {id}"))?;
+            let driver = driver_for(&driver_name)?;
+            if cmd == "status" {
+                let status = driver.status(app, &mut |line| println!("{line}"))?;
+                println!("{}: {}", status.state, status.detail);
+                Ok(())
+            } else {
+                driver.remove(app, &mut |line| println!("{line}"))
+            }
+        }
+        other => Err(format!("unknown store command {other}")),
+    }
+}
+
+fn print_help() {
+    println!(
+        "amud-cli store list
+amud-cli store show <id>
+amud-cli store dry-run <id> --driver docker [--set key=value]
+amud-cli store install <id> --driver docker [--default|--advanced]
+amud-cli store status|upgrade|remove <id> --driver docker"
+    );
+}
+
+fn flag_value(args: &[String], flag: &str) -> Option<String> {
+    args.windows(2)
+        .find(|pair| pair[0] == flag)
+        .map(|pair| pair[1].clone())
+}
+
+fn parse_sets(args: &[String]) -> InputValues {
+    let mut inputs = InputValues::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--set" {
+            if let Some(pair) = args.get(i + 1) {
+                if let Some((k, v)) = pair.split_once('=') {
+                    inputs.insert(k.to_string(), v.to_string());
+                }
+            }
+            i += 2;
+            continue;
+        }
+        i += 1;
+    }
+    inputs
+}
+
+fn fill_defaults(manifest: &amud_store_core::Manifest, mut inputs: InputValues) -> InputValues {
+    for spec in &manifest.inputs {
+        if !inputs.contains_key(&spec.id) {
+            if let Some(default) = &spec.default {
+                inputs.insert(spec.id.clone(), default.clone());
+            }
+        }
+    }
+    inputs
+}
+
+fn prompt_inputs(
+    manifest: &amud_store_core::Manifest,
+    mut inputs: InputValues,
+) -> Result<InputValues, String> {
+    let advanced = env::args().any(|a| a == "--advanced");
+    let use_defaults = env::args().any(|a| a == "--default") || !advanced;
+    println!(
+        "{} install for {}",
+        if advanced { "Advanced" } else { "Default" },
+        manifest.name
+    );
+    for spec in &manifest.inputs {
+        if inputs.contains_key(&spec.id) {
+            continue;
+        }
+        if use_defaults && !spec.required {
+            if let Some(default) = &spec.default {
+                inputs.insert(spec.id.clone(), default.clone());
+                continue;
+            }
+        }
+        if use_defaults && spec.default.is_some() && !spec.advanced {
+            inputs.insert(spec.id.clone(), spec.default.clone().unwrap());
+            continue;
+        }
+        if spec.advanced && !advanced {
+            if let Some(default) = &spec.default {
+                inputs.insert(spec.id.clone(), default.clone());
+            }
+            continue;
+        }
+        let default = spec.default.clone().unwrap_or_default();
+        let prompt = if default.is_empty() {
+            format!("{}: ", spec.label)
+        } else {
+            format!("{} [{}]: ", spec.label, default)
+        };
+        let value = read_line(&prompt)?;
+        let value = if value.trim().is_empty() {
+            default
+        } else {
+            value
+        };
+        inputs.insert(spec.id.clone(), value);
+    }
+    Ok(inputs)
+}
+
+fn read_line(prompt: &str) -> Result<String, String> {
+    print!("{prompt}");
+    io::stdout().flush().ok();
+    let mut buf = String::new();
+    io::stdin().read_line(&mut buf).map_err(|e| e.to_string())?;
+    Ok(buf.trim_end().to_string())
+}
+
+fn confirm(prompt: &str) -> Result<bool, String> {
+    let answer = read_line(prompt)?;
+    Ok(matches!(answer.to_ascii_lowercase().as_str(), "y" | "yes"))
+}

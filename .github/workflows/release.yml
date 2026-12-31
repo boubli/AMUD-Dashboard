@@ -43,6 +43,7 @@ jobs:
           mkdir -p release-out
           cp target/release/amud-server release-out/amud-server
           cp target/release/amud-agent release-out/amud-agent
+          cp target/release/amud-cli release-out/amud-cli
           ls -la release-out/
 
       - name: Upload amd64 binaries
@@ -83,6 +84,7 @@ jobs:
           mkdir -p release-out
           cp target/release/amud-server release-out/amud-server-arm64
           cp target/release/amud-agent release-out/amud-agent-arm64
+          cp target/release/amud-cli release-out/amud-cli-arm64
           ls -la release-out/
 
       - name: Upload arm64 binaries
@@ -128,16 +130,22 @@ jobs:
           mkdir -p dist
           cp release-assets/amd64-binaries/amud-server dist/
           cp release-assets/amd64-binaries/amud-agent dist/
+          cp release-assets/amd64-binaries/amud-cli dist/
           cp release-assets/arm64-binaries/amud-server-arm64 dist/
           cp release-assets/arm64-binaries/amud-agent-arm64 dist/
+          cp release-assets/arm64-binaries/amud-cli-arm64 dist/
           cp release-assets/ui-tarball/ui.tar.gz dist/
+          tar -czf dist/store-catalog.tar.gz store-catalog
           cd dist
-          sha256sum amud-server amud-agent amud-server-arm64 amud-agent-arm64 ui.tar.gz > SHA256SUMS
+          sha256sum amud-server amud-agent amud-cli amud-server-arm64 amud-agent-arm64 amud-cli-arm64 ui.tar.gz store-catalog.tar.gz > SHA256SUMS
           grep -qE '[[:space:]/]amud-server$' SHA256SUMS
           grep -qE '[[:space:]/]amud-agent$' SHA256SUMS
+          grep -qE '[[:space:]/]amud-cli$' SHA256SUMS
           grep -qE '[[:space:]/]amud-server-arm64$' SHA256SUMS
           grep -qE '[[:space:]/]amud-agent-arm64$' SHA256SUMS
+          grep -qE '[[:space:]/]amud-cli-arm64$' SHA256SUMS
           grep -qE '[[:space:]/]ui\.tar\.gz$' SHA256SUMS
+          grep -qE '[[:space:]/]store-catalog\.tar\.gz$' SHA256SUMS
 
       - name: Create GitHub Release and Upload Assets
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
@@ -146,9 +154,12 @@ jobs:
           files: |
             dist/amud-server
             dist/amud-agent
+            dist/amud-cli
             dist/amud-server-arm64
             dist/amud-agent-arm64
+            dist/amud-cli-arm64
             dist/ui.tar.gz
+            dist/store-catalog.tar.gz
             dist/SHA256SUMS
             setup-amud.sh
             update-amud.sh

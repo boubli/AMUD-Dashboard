@@ -17,6 +17,7 @@ services:
       - PORT=8000
       - AMUD_SOCKET_PATH=/var/run/amud/amud.sock
       - AMUD_AGENT_SECRET=${AMUD_AGENT_SECRET:?Set AMUD_AGENT_SECRET in .env or environment}
+      - AMUD_STORE_CATALOG=/app/store-catalog
       - BIND_ADDR=0.0.0.0
     cap_drop:
       - ALL
@@ -38,6 +39,8 @@ services:
       - AMUD_AGENT_SECRET=${AMUD_AGENT_SECRET:?Set AMUD_AGENT_SECRET in .env or environment}
       # Auto-enabled when /var/run/docker.sock is mounted; set AMUD_DOCKER=0 to disable
       - AMUD_DOCKER=${AMUD_DOCKER:-1}
+      - AMUD_STORE_CATALOG=/app/store-catalog
+      - AMUD_STORE_DIR=/var/lib/amud/store
       # Prefer agent-local PVE token — avoids plaintext over IPC (SEC-015)
       # - PVE_API_TOKEN=PVEAPIToken=root@pam!tokenid=secret
     cap_drop:
@@ -48,6 +51,7 @@ services:
       - amud_run:/var/run/amud
       # :ro does not limit Docker API power — use AMUD_DOCKER=0 or a socket proxy for hardening
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./data/store:/var/lib/amud/store
       # Unraid / host disk mapping examples (uncomment with network_mode: host):
       # - /mnt/user:/mnt/user:ro
       # - /mnt/cache:/mnt/cache:ro

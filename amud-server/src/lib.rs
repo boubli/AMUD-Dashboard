@@ -29,6 +29,7 @@ pub mod secrets;
 pub mod security;
 pub mod settings;
 pub mod smart_home;
+pub mod store;
 pub mod telemetry_broadcast;
 pub mod templates;
 pub mod totp;
@@ -282,6 +283,10 @@ pub async fn run() {
     )
     .unwrap();
     crate::totp::ensure_totp_schema(&conn);
+    crate::store::ensure_store_schema(&conn);
+    if let Err(err) = crate::store::reload_catalog(&conn) {
+        eprintln!("AMUD Store catalog unavailable: {err}");
+    }
 
     conn.execute(
         "CREATE TABLE IF NOT EXISTS settings (
@@ -571,6 +576,18 @@ pub fn build_app_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(dashboard_handler))
         .route("/feeds", get(feeds_page_handler))
+        .route("/store", get(store_page_handler))
+        .route("/api/store/catalog", get(store_catalog_handler))
+        .route("/api/store/catalog/:id", get(store_catalog_item_handler))
+        .route("/api/store/dry-run", post(store_dry_run_handler))
+        .route("/api/store/install", post(store_install_handler))
+        .route("/api/store/upgrade", post(store_upgrade_handler))
+        .route("/api/store/remove", post(store_remove_handler))
+        .route("/api/store/jobs/:id", get(store_job_handler))
+        .route("/api/store/jobs/:id/events", get(store_job_events_handler))
+        .route("/api/store/installed", get(store_installed_handler))
+        .route("/api/store/adopt", post(store_adopt_handler))
+        .route("/api/store/register", post(store_register_handler))
         .route("/manifest.webmanifest", get(manifest_handler))
         .route("/status", get(status_page_handler))
         .route("/embed/:app_id", get(embed_app_handler))
@@ -592,7 +609,10 @@ pub fn build_app_router(state: Arc<AppState>) -> Router {
         .route("/api/2fa/setup/confirm", post(totp_setup_confirm_handler))
         .route("/api/2fa/disable", post(totp_disable_handler))
         .route("/api/2fa/rotate", post(totp_rotate_handler))
-        .route("/api/2fa/recovery/regenerate", post(totp_recovery_regen_handler))
+        .route(
+            "/api/2fa/recovery/regenerate",
+            post(totp_recovery_regen_handler),
+        )
         .route("/auth/oidc/login", get(oidc_login_handler))
         .route("/auth/oidc/callback", get(oidc_callback_handler))
         .route("/logout", post(logout_handler))

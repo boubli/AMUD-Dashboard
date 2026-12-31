@@ -1,7 +1,9 @@
 [workspace]
 members = [
     "amud-agent",
+    "amud-cli",
     "amud-protocol",
     "amud-server",
+    "amud-store-core",
 ]
 resolver = "2"

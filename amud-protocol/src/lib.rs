@@ -5,6 +5,7 @@ pub mod telemetry;
 
 pub use ipc::{
     agent_auth_proof, AgentAuthMessage, AgentHelloMessage, AgentHelloPayload, AuthProofMessage,
-    ChallengeMessage, ConfigRequest,
+    ChallengeMessage, ConfigRequest, StoreJobLogMessage, StoreJobLogPayload, StoreJobRequest,
+    StoreJobResultMessage, StoreJobResultPayload,
 };
 pub use telemetry::{AgentTelemetry, DiskMountTelemetry, LxcContainer, NetworkTelemetry};

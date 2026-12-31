@@ -1,0 +1,66 @@
+schema_version = 1
+id = "adguard-home"
+name = "AdGuard Home"
+version = "1.0.3"
+category = "DNS"
+icon = "/static/logos/adguard-home.svg"
+description = "Network-wide ads and trackers blocking DNS server."
+targets = ["docker", "proxmox_lxc"]
+
+[[inputs]]
+id = "web_port"
+label = "Web UI port"
+type = "port"
+required = true
+default = "8082"
+
+[[inputs]]
+id = "setup_port"
+label = "Setup wizard port"
+type = "port"
+required = true
+default = "3000"
+advanced = true
+
+[[inputs]]
+id = "dns_port"
+label = "DNS port"
+type = "port"
+required = true
+default = "53"
+
+[[inputs]]
+id = "username"
+label = "Admin username"
+type = "string"
+required = true
+default = "admin"
+
+[[inputs]]
+id = "password"
+label = "Admin password"
+type = "password"
+required = true
+
+[healthcheck]
+url = "http://127.0.0.1:{{web_port}}/"
+expect_status = 200
+
+[integration]
+integration_type = "adguard"
+url = "http://127.0.0.1:{{web_port}}"
+api_key_input = "password"
+api_key_template = "{{username}}:{{password}}"
+
+[docker]
+compose = "compose.yml"
+
+[[sources]]
+kind = "image"
+ref = "adguard/adguardhome:v1.0.3"
+digest = "sha256:3b4649c9b1488ba0f4aca57c9a054bf70af1d712d34accd061c7d6fb7e450eb5"
+
+[[sources]]
+kind = "file"
+ref = "compose.yml"
+checksum = "883c5fe7c5cac28c71335b1fbe1e3bf52f26aa5a1ed25684e80f357a873b8946"

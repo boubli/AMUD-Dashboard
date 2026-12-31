@@ -1,0 +1,58 @@
+schema_version = 1
+id = "pihole"
+name = "Pi-hole"
+version = "2026.12.0"
+category = "DNS"
+icon = "/static/logos/pi-hole.svg"
+description = "Network-wide ad blocking DNS sinkhole."
+targets = ["docker", "proxmox_lxc"]
+
+[[inputs]]
+id = "web_port"
+label = "Web UI port"
+type = "port"
+required = true
+default = "8081"
+
+[[inputs]]
+id = "dns_port"
+label = "DNS port"
+type = "port"
+required = true
+default = "53"
+
+[[inputs]]
+id = "password"
+label = "Admin password"
+type = "password"
+required = true
+
+[[inputs]]
+id = "timezone"
+label = "Timezone"
+type = "string"
+required = true
+default = "UTC"
+advanced = true
+
+[healthcheck]
+url = "http://127.0.0.1:{{web_port}}/admin/"
+expect_status = 200
+
+[integration]
+integration_type = "pihole"
+url = "http://127.0.0.1:{{web_port}}"
+api_key_input = "password"
+
+[docker]
+compose = "compose.yml"
+
+[[sources]]
+kind = "image"
+ref = "pihole/pihole:2026.12.0"
+digest = "sha256:dfc42061ef48df869b8ac128ff7a5d4af021d113419ac1458995f100f870d026"
+
+[[sources]]
+kind = "file"
+ref = "compose.yml"
+checksum = "1bbdfedcee9c5a5addb983345c8be5a660d4d46fe356c930bbc94c793129802a"

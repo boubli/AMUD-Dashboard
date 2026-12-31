@@ -334,7 +334,7 @@ async fn render_page(
         },
     ));
     let feeds_on = crate::settings::feeds_enabled(&settings);
-    let feeds_nav = if !feeds_on {
+    let mut feeds_nav = if !feeds_on {
         String::new()
     } else {
         match mode {
@@ -348,6 +348,11 @@ async fn render_page(
             }
         }
     };
+    if is_admin {
+        feeds_nav.push_str(
+            r#"<a href="/store" class="glass-panel topbar-action"><i data-lucide="package"></i> Store</a>"#,
+        );
+    }
     let main_grid_class = match mode {
         PageMode::Feeds => "feeds-grid",
         PageMode::Dashboard if !is_admin => "bento-grid bento-grid--guest-compact",

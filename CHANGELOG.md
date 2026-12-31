@@ -13,6 +13,7 @@ All notable changes to AMUD Dashboard are documented here and on the docs site.
 ### Added
 - AMUD-hosted TOTP 2FA and recovery codes for local accounts (Admin required, Guest optional)
 - Self-service password reset with TOTP or an unused recovery code
+- AMUD Store v1: declarative catalog, Docker installs through the agent, admin GUI, and `amud-cli`
 
 ---
 

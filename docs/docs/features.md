@@ -31,6 +31,7 @@ Complete inventory of what AMUD Dashboard ships today (1.9.8+). Everything below
 | **Web search + custom engines** | Built-in engines plus user-defined HTTPS `{query}` / `%s` templates; default engine selectable |
 | **Live settings preview** | Accent, glass blur/opacity, wallpaper overlay strength, grid columns, wallpaper |
 | **Dedicated `/feeds` page** | RSS-only view for guest-friendly news cards |
+| **AMUD Store** | Admin catalog to dry-run, install, adopt, and remove pinned Docker apps — see [AMUD Store](./store) |
 | **Featured hero headline** | Top story banner on `/feeds` |
 | **Feed categories** | World News, Tech, etc. with icons and tab colors |
 | **RSS reorder** | Drag feeds in Settings; order drives `/feeds` layout |

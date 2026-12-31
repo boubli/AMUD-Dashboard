@@ -765,6 +765,18 @@ pub(crate) fn process_agent_line(
         if let Ok(val) = serde_json::from_str::<serde_json::Value>(line) {
             *state.telemetry_discover_response.write().unwrap() = Some(val);
         }
+    } else if let Ok(msg) = serde_json::from_str::<amud_protocol::StoreJobLogMessage>(line) {
+        let db = state.db.lock().unwrap();
+        crate::store::append_job_log(&db, &msg.store_job_log.id, &msg.store_job_log.line);
+    } else if let Ok(msg) = serde_json::from_str::<amud_protocol::StoreJobResultMessage>(line) {
+        let db = state.db.lock().unwrap();
+        crate::store::finish_job(
+            &db,
+            &msg.store_job_result.id,
+            msg.store_job_result.success,
+            msg.store_job_result.error.as_deref(),
+            msg.store_job_result.state.as_deref(),
+        );
     } else if let Ok(metrics) = serde_json::from_str::<AgentTelemetry>(line) {
         handle_new_telemetry(state, metrics);
     }

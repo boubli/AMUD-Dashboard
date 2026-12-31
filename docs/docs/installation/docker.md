@@ -95,6 +95,8 @@ services:
       - AMUD_SOCKET_PATH=/var/run/amud/amud.sock
       - AMUD_AGENT_SECRET=${AMUD_AGENT_SECRET:?Set AMUD_AGENT_SECRET in .env}
       - AMUD_DOCKER=${AMUD_DOCKER:-1} # Auto-enabled when docker.sock is mounted; set 0 to disable
+      - AMUD_STORE_CATALOG=/app/store-catalog
+      - AMUD_STORE_DIR=/var/lib/amud/store
     cap_drop:
       - ALL
     security_opt:
@@ -102,6 +104,7 @@ services:
     volumes:
       - amud_run:/var/run/amud
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./data/store:/var/lib/amud/store
 
 volumes:
   amud_run:
@@ -229,6 +232,8 @@ When running AMUD in production environments, implement these security practices
 
 ### A. Docker Socket Trust Boundary
 When the agent mounts `/var/run/docker.sock`, Docker monitoring and container controls (start/stop/restart, CPU/RAM on app cards) are **enabled automatically**. Set `AMUD_DOCKER=0` on the agent to disable them while keeping the socket mount. The `:ro` modifier protects the socket file from being modified through the bind mount, but Docker's HTTP API can still process lifecycle requests over that socket. Treat the agent as trusted, and use a Docker socket proxy if you need method-level filtering.
+
+AMUD Store installs also run on the agent through that same Docker socket. Mount a writable `AMUD_STORE_DIR` (the Compose example uses `./data/store`) so rendered Compose projects survive container recreation.
 
 ### B. User Permissions (Non-Root Running)
 If your host enforces strict daemon security, configure the agent to run under the host's `docker` group ID so it does not require root privileges. 

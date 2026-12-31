@@ -1,0 +1,45 @@
+schema_version = 1
+id = "uptime-kuma"
+name = "Uptime Kuma"
+version = "2.5.14"
+category = "Monitoring"
+icon = "/static/logos/uptime-kuma.svg"
+description = "Self-hosted uptime monitoring with status pages."
+targets = ["docker", "proxmox_lxc"]
+
+[[inputs]]
+id = "web_port"
+label = "Web UI port"
+type = "port"
+required = true
+default = "3001"
+
+[[inputs]]
+id = "status_slug"
+label = "Status page slug"
+type = "string"
+required = true
+default = "default"
+advanced = true
+
+[healthcheck]
+url = "http://127.0.0.1:{{web_port}}/"
+expect_status = 200
+
+[integration]
+integration_type = "uptime_kuma"
+url = "http://127.0.0.1:{{web_port}}"
+api_key_input = "status_slug"
+
+[docker]
+compose = "compose.yml"
+
+[[sources]]
+kind = "image"
+ref = "louislam/uptime-kuma:2.5.14"
+digest = "sha256:fd09f16a2ba7e7f46e41938c3bdd3c9be29838b5123f9c5699658316d6a96e8a"
+
+[[sources]]
+kind = "file"
+ref = "compose.yml"
+checksum = "a7ad71ab880f1f4b7b0a730f2db87c4cb23699a283abaae20270d920a6e849eb"

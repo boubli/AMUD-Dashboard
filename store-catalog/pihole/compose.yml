@@ -1,0 +1,19 @@
+services:
+  pihole:
+    image: pihole/pihole:2026.12.0@sha256:dfc42061ef48df869b8ac128ff7a5d4af021d113419ac1458995f100f870d026
+    container_name: amud-{{id}}
+    restart: unless-stopped
+    ports:
+      - "{{web_port}}:80/tcp"
+      - "{{dns_port}}:53/tcp"
+      - "{{dns_port}}:53/udp"
+    environment:
+      TZ: "{{timezone}}"
+      FTLCONF_webserver_api_password: "{{password}}"
+      FTLCONF_dns_listeningMode: "all"
+    volumes:
+      - pihole_etc:/etc/pihole
+      - pihole_dnsmasq:/etc/dnsmasq.d
+volumes:
+  pihole_etc:
+  pihole_dnsmasq:

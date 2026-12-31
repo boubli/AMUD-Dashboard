@@ -1,9 +1,9 @@
 use super::imports::*;
 use crate::models::PendingAuth;
 use crate::totp::{
-    decrypt_secret, disable_totp, enable_totp, generate_recovery_codes,
-    generate_secret_base32, load_totp_user, login_gate, new_pending, otpauth_url, pending_expired,
-    qr_svg, replace_recovery_codes, reset_password_with_second_factor, second_factor_ok,
+    decrypt_secret, disable_totp, enable_totp, generate_recovery_codes, generate_secret_base32,
+    load_totp_user, login_gate, new_pending, otpauth_url, pending_expired, qr_svg,
+    replace_recovery_codes, reset_password_with_second_factor, second_factor_ok,
     store_pending_secret, unused_recovery_code_count, LoginGate, ResetOutcome, SecondFactor,
 };
 
@@ -347,9 +347,7 @@ pub async fn login_2fa_setup_handler(
     let code = form.get("code").cloned().unwrap_or_default();
     let username = pending.username.clone();
     let confirmed = with_db(state.db.clone(), move |db| {
-        let Some(user) = load_totp_user(db, &username) else {
-            return None;
-        };
+        let user = load_totp_user(db, &username)?;
         let secret = decrypt_secret(&user.totp_secret_enc)?;
         if !crate::totp::verify_totp_code(&secret, &user.username, &code) {
             return None;
@@ -508,15 +506,15 @@ fn require_session_csrf(
     headers: &HeaderMap,
     state: &AppState,
     form: &HashMap<String, String>,
-) -> Result<Session, Response> {
+) -> Result<Session, Box<Response>> {
     let Some(session) = get_session(headers, &state.sessions) else {
-        return Err(api_json(
+        return Err(Box::new(api_json(
             StatusCode::UNAUTHORIZED,
             serde_json::json!({"error": "Unauthorized"}),
-        ));
+        )));
     };
     if !validate_csrf(headers, &state.sessions, Some(form)) {
-        return Err(csrf_forbidden_response());
+        return Err(Box::new(csrf_forbidden_response()));
     }
     Ok(session)
 }
@@ -558,7 +556,7 @@ pub async fn totp_setup_start_handler(
 ) -> impl IntoResponse {
     let session = match require_session_csrf(&headers, &state, &form) {
         Ok(s) => s,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let username = session.username.clone();
     let started = with_db(state.db.clone(), move |db| {
@@ -591,7 +589,7 @@ pub async fn totp_setup_confirm_handler(
 ) -> impl IntoResponse {
     let session = match require_session_csrf(&headers, &state, &form) {
         Ok(s) => s,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let code = form.get("code").cloned().unwrap_or_default();
     let username = session.username.clone();
@@ -630,7 +628,12 @@ pub async fn totp_setup_confirm_handler(
     }
 }
 
-fn password_and_code_ok(db: &rusqlite::Connection, username: &str, password: &str, code: &str) -> bool {
+fn password_and_code_ok(
+    db: &rusqlite::Connection,
+    username: &str,
+    password: &str,
+    code: &str,
+) -> bool {
     let Ok(hash) = db.query_row(
         "SELECT password_hash FROM users WHERE username = ?",
         params![username],
@@ -654,7 +657,7 @@ pub async fn totp_disable_handler(
 ) -> impl IntoResponse {
     let session = match require_session_csrf(&headers, &state, &form) {
         Ok(s) => s,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     if session.role == "Admin" {
         return api_json(
@@ -695,7 +698,7 @@ pub async fn totp_rotate_handler(
 ) -> impl IntoResponse {
     let session = match require_session_csrf(&headers, &state, &form) {
         Ok(s) => s,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     if session.role != "Admin" {
         return api_json(
@@ -747,7 +750,7 @@ pub async fn totp_recovery_regen_handler(
 ) -> impl IntoResponse {
     let session = match require_session_csrf(&headers, &state, &form) {
         Ok(s) => s,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let password = form.get("password").cloned().unwrap_or_default();
     let code = form.get("code").cloned().unwrap_or_default();

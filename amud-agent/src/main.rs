@@ -5,7 +5,8 @@ mod http_clients;
 
 use amud_protocol::{
     agent_auth_proof, AgentHelloMessage, AgentHelloPayload, AuthProofMessage, ChallengeMessage,
-    ConfigRequest, DiskMountTelemetry, LxcContainer, NetworkTelemetry,
+    ConfigRequest, DiskMountTelemetry, LxcContainer, NetworkTelemetry, StoreJobLogMessage,
+    StoreJobLogPayload, StoreJobRequest, StoreJobResultMessage, StoreJobResultPayload,
 };
 use serde::Serialize;
 use std::io::{Read, Write};
@@ -268,6 +269,7 @@ fn agent_capabilities() -> Vec<String> {
     #[cfg(unix)]
     if docker_enabled() {
         caps.push("docker".to_string());
+        caps.push("store".to_string());
     }
     if !get_pve_api_token().is_empty()
         || pve_token_from_env().is_some()
@@ -1455,7 +1457,7 @@ fn run_telemetry_loop(mut stream: AgentIpcStream) -> Result<(), std::io::Error> 
     }
 
     let reader_stream = stream.try_clone()?;
-    let mut response_stream = stream.try_clone()?;
+    let response_stream = Arc::new(Mutex::new(stream.try_clone()?));
     std::thread::spawn(move || {
         use std::io::{BufRead, BufReader};
         let mut reader = BufReader::new(reader_stream);
@@ -1464,7 +1466,7 @@ fn run_telemetry_loop(mut stream: AgentIpcStream) -> Result<(), std::io::Error> 
             if n == 0 {
                 break;
             }
-            execute_command_from_server(&line, &mut response_stream);
+            execute_command_from_server(&line, &response_stream);
             line.clear();
         }
         println!("AMUD-Agent command reader thread exiting.");
@@ -1731,8 +1733,21 @@ fn run_telemetry_loop(mut stream: AgentIpcStream) -> Result<(), std::io::Error> 
     }
 }
 
+fn write_ipc_json(response_stream: &Mutex<AgentIpcStream>, value: &impl serde::Serialize) {
+    if let Ok(mut serialized) = serde_json::to_vec(value) {
+        serialized.push(b'\n');
+        use std::io::Write;
+        if let Ok(mut stream) = response_stream.lock() {
+            if let Err(e) = stream.write_all(&serialized) {
+                eprintln!("Failed to write IPC response: {e}");
+            }
+            let _ = stream.flush();
+        }
+    }
+}
+
 fn send_action_result(
-    response_stream: &mut AgentIpcStream,
+    response_stream: &Mutex<AgentIpcStream>,
     request_id: &str,
     success: bool,
     error: Option<String>,
@@ -1744,14 +1759,7 @@ fn send_action_result(
             "error": error
         }
     });
-    if let Ok(mut serialized) = serde_json::to_vec(&response) {
-        serialized.push(b'\n');
-        use std::io::Write;
-        if let Err(e) = response_stream.write_all(&serialized) {
-            eprintln!("Failed to write action result back to server: {}", e);
-        }
-        let _ = response_stream.flush();
-    }
+    write_ipc_json(response_stream, &response);
 }
 
 #[cfg(unix)]
@@ -1861,7 +1869,7 @@ fn discover_docker_apps() -> Vec<serde_json::Value> {
     Vec::new()
 }
 
-fn execute_command_from_server(line: &str, response_stream: &mut AgentIpcStream) {
+fn execute_command_from_server(line: &str, response_stream: &Arc<Mutex<AgentIpcStream>>) {
     if let Ok(val) = serde_json::from_str::<serde_json::Value>(line) {
         if let Some(config) = val.get("config") {
             apply_telemetry_config(config);
@@ -1877,21 +1885,11 @@ fn execute_command_from_server(line: &str, response_stream: &mut AgentIpcStream)
             if action == "discover_docker" {
                 let apps = discover_docker_apps();
                 let response = serde_json::json!({ "discover_docker_result": { "apps": apps } });
-                if let Ok(mut serialized) = serde_json::to_vec(&response) {
-                    serialized.push(b'\n');
-                    use std::io::Write;
-                    let _ = response_stream.write_all(&serialized);
-                    let _ = response_stream.flush();
-                }
+                write_ipc_json(response_stream, &response);
             } else if action == "telemetry_discover" {
                 let result = telemetry_discover_payload();
                 let response = serde_json::json!({ "telemetry_discover_result": result });
-                if let Ok(mut serialized) = serde_json::to_vec(&response) {
-                    serialized.push(b'\n');
-                    use std::io::Write;
-                    let _ = response_stream.write_all(&serialized);
-                    let _ = response_stream.flush();
-                }
+                write_ipc_json(response_stream, &response);
             } else if action == "test_pve" {
                 let token = val
                     .get("id")
@@ -1906,13 +1904,16 @@ fn execute_command_from_server(line: &str, response_stream: &mut AgentIpcStream)
                 let response = serde_json::json!({
                     "test_pve_result": result
                 });
-                if let Ok(mut serialized) = serde_json::to_vec(&response) {
-                    serialized.push(b'\n');
-                    use std::io::Write;
-                    if let Err(e) = response_stream.write_all(&serialized) {
-                        eprintln!("Failed to write test result back to server: {}", e);
+                write_ipc_json(response_stream, &response);
+            } else if action == "store_job" {
+                match serde_json::from_value::<StoreJobRequest>(val.clone()) {
+                    Ok(job) => {
+                        let stream = Arc::clone(response_stream);
+                        std::thread::spawn(move || run_store_job(job, stream));
                     }
-                    let _ = response_stream.flush();
+                    Err(err) => {
+                        eprintln!("Invalid store_job payload: {err}");
+                    }
                 }
             } else {
                 #[derive(serde::Deserialize)]
@@ -1946,6 +1947,92 @@ fn execute_command_from_server(line: &str, response_stream: &mut AgentIpcStream)
         }
     } else {
         eprintln!("Failed to parse incoming command payload: {}", line);
+    }
+}
+
+fn run_store_job(job: StoreJobRequest, response_stream: Arc<Mutex<AgentIpcStream>>) {
+    let log_stream = Arc::clone(&response_stream);
+    let job_id = job.id.clone();
+    let send_log = move |line: &str| {
+        let msg = StoreJobLogMessage {
+            store_job_log: StoreJobLogPayload {
+                id: job_id.clone(),
+                line: line.to_string(),
+            },
+        };
+        write_ipc_json(&log_stream, &msg);
+    };
+
+    send_log(&format!(
+        "Store job {} {} {}",
+        job.job_action, job.app_id, job.driver
+    ));
+
+    #[cfg(not(unix))]
+    let result: Result<(Option<String>, Option<String>), String> =
+        Err("AMUD Store Docker installs require a Unix agent".into());
+    #[cfg(unix)]
+    let result = execute_store_job(&job, &send_log);
+
+    let msg = match result {
+        Ok((state, detail)) => StoreJobResultMessage {
+            store_job_result: StoreJobResultPayload {
+                id: job.id,
+                success: true,
+                error: None,
+                state,
+                detail,
+            },
+        },
+        Err(error) => {
+            send_log(&error);
+            StoreJobResultMessage {
+                store_job_result: StoreJobResultPayload {
+                    id: job.id,
+                    success: false,
+                    error: Some(error),
+                    state: Some("failed".into()),
+                    detail: None,
+                },
+            }
+        }
+    };
+    write_ipc_json(&response_stream, &msg);
+}
+
+#[cfg(unix)]
+fn execute_store_job(
+    job: &StoreJobRequest,
+    send_log: &dyn Fn(&str),
+) -> Result<(Option<String>, Option<String>), String> {
+    if job.driver == "docker" && !docker_enabled() {
+        return Err("Docker is not available on this node".into());
+    }
+    let catalog = amud_store_core::load_catalog(&amud_store_core::catalog_dir())?;
+    let manifest = catalog
+        .get(&job.app_id)
+        .ok_or_else(|| format!("unknown catalog app {}", job.app_id))?
+        .clone();
+    let driver = amud_store_core::driver_for(&job.driver)?;
+    match job.job_action.as_str() {
+        "install" | "upgrade" => {
+            let inputs = amud_store_core::validate_inputs(&manifest, &job.inputs)?;
+            if job.job_action == "upgrade" {
+                driver.upgrade(&manifest, &inputs, &mut |line| send_log(line))?;
+            } else {
+                driver.install(&manifest, &inputs, &mut |line| send_log(line))?;
+            }
+            Ok((Some("running".into()), None))
+        }
+        "remove" => {
+            driver.remove(&manifest, &mut |line| send_log(line))?;
+            Ok((Some("removed".into()), None))
+        }
+        "status" => {
+            let status = driver.status(&manifest, &mut |line| send_log(line))?;
+            Ok((Some(status.state), Some(status.detail)))
+        }
+        other => Err(format!("unknown store job action {other}")),
     }
 }
 
