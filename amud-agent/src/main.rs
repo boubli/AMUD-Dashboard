@@ -1259,8 +1259,31 @@ fn docker_enabled() -> bool {
         Some("1") | Some("true") | Some("yes") => true,
         // When the socket is mounted (standard Docker Compose), enable monitoring and
         // container controls without requiring users to set AMUD_DOCKER manually.
-        _ => std::path::Path::new("/var/run/docker.sock").exists(),
+        _ => std::path::Path::new(&docker_socket_path()).exists(),
     }
+}
+
+/// Docker-compatible API socket. `AMUD_DOCKER_SOCK` wins, then the Docker
+/// socket, then Podman's root and rootless sockets.
+#[cfg(unix)]
+fn docker_socket_path() -> String {
+    if let Ok(path) = std::env::var("AMUD_DOCKER_SOCK") {
+        let path = path.trim().to_string();
+        if !path.is_empty() {
+            return path;
+        }
+    }
+    let mut candidates = vec![
+        "/var/run/docker.sock".to_string(),
+        "/run/podman/podman.sock".to_string(),
+    ];
+    if let Ok(runtime) = std::env::var("XDG_RUNTIME_DIR") {
+        candidates.push(format!("{runtime}/podman/podman.sock"));
+    }
+    candidates
+        .into_iter()
+        .find(|path| std::path::Path::new(path).exists())
+        .unwrap_or_else(|| "/var/run/docker.sock".to_string())
 }
 
 /// How long a Store preflight result is reused. Capabilities are sent with
@@ -1559,7 +1582,7 @@ fn fetch_docker_containers() -> Result<Vec<LxcContainer>, String> {
     if !docker_enabled() {
         return Ok(Vec::new());
     }
-    if !std::path::Path::new("/var/run/docker.sock").exists() {
+    if !std::path::Path::new(docker_socket_path().as_str()).exists() {
         return Err("docker.sock not available".to_string());
     }
 
@@ -1573,7 +1596,8 @@ fn fetch_docker_containers() -> Result<Vec<LxcContainer>, String> {
 
         let client = http_clients::docker_unix_client();
 
-        let uri: hyper::Uri = UnixUri::new("/var/run/docker.sock", "/containers/json").into();
+        let uri: hyper::Uri =
+            UnixUri::new(docker_socket_path().as_str(), "/containers/json").into();
         let req = match hyper::Request::builder()
             .method("GET")
             .uri(uri)
@@ -1635,7 +1659,7 @@ fn fetch_docker_containers() -> Result<Vec<LxcContainer>, String> {
             id: &str,
         ) -> (Option<f64>, Option<i64>, Option<i64>) {
             let path = format!("/containers/{}/stats?stream=false", id);
-            let uri: hyper::Uri = UnixUri::new("/var/run/docker.sock", &path).into();
+            let uri: hyper::Uri = UnixUri::new(docker_socket_path().as_str(), &path).into();
             let req = match hyper::Request::builder()
                 .method("GET")
                 .uri(uri)
@@ -2154,7 +2178,7 @@ fn send_action_result(
 
 #[cfg(unix)]
 fn discover_docker_apps() -> Vec<serde_json::Value> {
-    if !docker_enabled() || !std::path::Path::new("/var/run/docker.sock").exists() {
+    if !docker_enabled() || !std::path::Path::new(docker_socket_path().as_str()).exists() {
         return Vec::new();
     }
     let rt = agent_runtime();
@@ -2164,7 +2188,8 @@ fn discover_docker_apps() -> Vec<serde_json::Value> {
         use hyperlocal::Uri as UnixUri;
 
         let client = http_clients::docker_unix_client();
-        let uri: hyper::Uri = UnixUri::new("/var/run/docker.sock", "/containers/json").into();
+        let uri: hyper::Uri =
+            UnixUri::new(docker_socket_path().as_str(), "/containers/json").into();
         let req = hyper::Request::builder()
             .method("GET")
             .uri(uri)
@@ -2472,6 +2497,9 @@ fn execute_store_job(
     match job.job_action.as_str() {
         "install" | "upgrade" => {
             let inputs = amud_store_core::validate_inputs(&manifest, &job.inputs)?;
+            if job.job_action == "install" {
+                amud_store_core::check_host_ports(&manifest, &inputs)?;
+            }
             if job.job_action == "upgrade" {
                 driver.upgrade(&manifest, &inputs, &mut |line| send_log(line))?;
             } else {
@@ -2622,7 +2650,7 @@ fn execute_docker_action(container_name: &str, action: &str) -> (bool, Option<St
             ),
         );
     }
-    if !std::path::Path::new("/var/run/docker.sock").exists() {
+    if !std::path::Path::new(docker_socket_path().as_str()).exists() {
         return (false, Some("Docker Unix socket missing".to_string()));
     }
     // The name goes into the Engine API path. Checked here as well as on the
@@ -2663,7 +2691,7 @@ fn execute_docker_action(container_name: &str, action: &str) -> (bool, Option<St
                 if attempt > 0 {
                     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
                 }
-                let uri: hyper::Uri = UnixUri::new("/var/run/docker.sock", &api_path).into();
+                let uri: hyper::Uri = UnixUri::new(docker_socket_path().as_str(), &api_path).into();
                 let req = match hyper::Request::builder()
                     .method("POST")
                     .uri(uri)

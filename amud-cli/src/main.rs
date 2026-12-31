@@ -106,6 +106,7 @@ fn run() -> Result<(), String> {
             let inputs = validate_inputs(&app, &inputs)?;
             if cmd == "dry-run" {
                 let plan = dry_run_plan(&app, &driver, &inputs)?;
+                amud_store_core::check_host_ports(&app, &inputs)?;
                 println!("{}", serde_json::to_string_pretty(&plan).unwrap());
                 return Ok(());
             }
@@ -117,6 +118,7 @@ fn run() -> Result<(), String> {
             if driver == "docker" {
                 amud_store_core::docker_preflight()?;
             }
+            amud_store_core::check_host_ports(&app, &inputs)?;
             if !confirm("Proceed with install? [y/N] ")? {
                 return Err("cancelled".into());
             }
@@ -124,7 +126,9 @@ fn run() -> Result<(), String> {
             if cmd == "upgrade" {
                 driver.upgrade(&app, &inputs, &mut |line| println!("{line}"))
             } else {
-                driver.install(&app, &inputs, &mut |line| println!("{line}"))
+                driver.install(&app, &inputs, &mut |line| println!("{line}"))?;
+                record_cli_install(&app.id, &inputs)?;
+                Ok(())
             }
         }
         "status" | "remove" => {
@@ -173,10 +177,21 @@ fn parse_sets(args: &[String]) -> InputValues {
     let mut inputs = InputValues::new();
     let mut i = 0;
     while i < args.len() {
-        if args[i] == "--set" {
+        if args[i] == "--set" || args[i] == "--set-file" {
             if let Some(pair) = args.get(i + 1) {
                 if let Some((k, v)) = pair.split_once('=') {
-                    inputs.insert(k.to_string(), v.to_string());
+                    let value = if args[i] == "--set-file" {
+                        std::fs::read_to_string(v)
+                            .unwrap_or_default()
+                            .trim_end()
+                            .to_string()
+                    } else {
+                        if k.contains("password") {
+                            eprintln!("warning: --set {k}=... is visible in the process list; prefer --set-file {k}=<path>");
+                        }
+                        v.to_string()
+                    };
+                    inputs.insert(k.to_string(), value);
                 }
             }
             i += 2;
@@ -235,7 +250,11 @@ fn prompt_inputs(
         } else {
             format!("{} [{}]: ", spec.label, default)
         };
-        let value = read_line(&prompt)?;
+        let value = if spec.input_type == "password" {
+            read_secret(&prompt)?
+        } else {
+            read_line(&prompt)?
+        };
         let value = if value.trim().is_empty() {
             default
         } else {
@@ -244,6 +263,30 @@ fn prompt_inputs(
         inputs.insert(spec.id.clone(), value);
     }
     Ok(inputs)
+}
+
+fn record_cli_install(app_id: &str, inputs: &InputValues) -> Result<(), String> {
+    let dir = amud_store_core::store_dir().join(app_id);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join("cli-install.json");
+    let public: Vec<&String> = inputs.keys().collect();
+    let body = serde_json::json!({
+        "app_id": app_id,
+        "source": "amud-cli",
+        "input_keys": public,
+    });
+    std::fs::write(&path, serde_json::to_vec_pretty(&body).unwrap()).map_err(|e| e.to_string())?;
+    println!(
+        "recorded CLI install at {}. The dashboard Installed tab does not see CLI installs until the app is adopted.",
+        path.display()
+    );
+    Ok(())
+}
+
+fn read_secret(prompt: &str) -> Result<String, String> {
+    print!("{prompt}");
+    io::stdout().flush().ok();
+    rpassword::read_password().map_err(|e| e.to_string())
 }
 
 fn read_line(prompt: &str) -> Result<String, String> {

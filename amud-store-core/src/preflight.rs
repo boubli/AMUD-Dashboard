@@ -35,6 +35,33 @@ pub fn compose_version() -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
+/// Fail if a requested TCP port is already taken on this host.
+pub fn check_host_ports(
+    manifest: &crate::manifest::Manifest,
+    inputs: &crate::inputs::InputValues,
+) -> Result<(), String> {
+    for spec in &manifest.inputs {
+        if spec.input_type != "port" {
+            continue;
+        }
+        let Some(raw) = inputs.get(&spec.id) else {
+            continue;
+        };
+        let port: u16 = raw
+            .parse()
+            .map_err(|_| format!("{} is not a port number", spec.label))?;
+        if std::net::TcpListener::bind(("0.0.0.0", port)).is_err()
+            && std::net::TcpListener::bind(("127.0.0.1", port)).is_err()
+        {
+            return Err(format!(
+                "port {port} ({}) is already in use on this host",
+                spec.label
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Everything the Docker driver needs on this host: the Compose plugin, a
 /// readable catalog with at least one valid app, and an absolute work directory.
 pub fn docker_preflight() -> Result<StorePreflight, String> {

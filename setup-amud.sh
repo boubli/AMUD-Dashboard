@@ -109,10 +109,8 @@ echo -e "----------------------------------------------------------------"
 
 # 2. Conflict Prevention: Clean Existing Installation
 if pct status "$CT_ID" >/dev/null 2>&1; then
-    msg_info "Conflict detected: Container $CT_ID already exists. Stopping and destroying"
-    pct stop "$CT_ID" >/dev/null 2>&1 || true
-    pct destroy "$CT_ID" >/dev/null 2>&1
-    msg_ok "Existing container $CT_ID removed"
+    msg_error "Container $CT_ID already exists. Refusing to destroy it. Pick another id or remove it yourself."
+    exit 1
 fi
 
 # 3. Template Management
@@ -154,7 +152,7 @@ mkdir -p /opt/amud/run
 chown -R 100000:100000 /opt/amud/run
 chmod 770 /opt/amud/run
 # Append bind mount mapping to LXC config
-echo "mp0: /opt/amud/run,mp=/opt/amud/run" >> "/etc/pve/lxc/${CT_ID}.conf"
+pct set "$CT_ID" -mp0 /opt/amud/run,mp=/opt/amud/run
 msg_ok "Host socket directory and bind-mount configured"
 
 msg_info "Starting LXC container $CT_ID"
@@ -182,7 +180,8 @@ REPO="boubli/AMUD-Dashboard"
 LATEST_RELEASE=$(amud_curl -sS "https://api.github.com/repos/${REPO}/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/' || true)
 
 if [[ -z "$LATEST_RELEASE" ]]; then
-    LATEST_RELEASE="v1.0.0"
+    msg_error "Could not resolve the latest GitHub release. Refusing to install an unknown version."
+    exit 1
 fi
 msg_ok "Targeting release: $LATEST_RELEASE"
 
@@ -244,6 +243,9 @@ msg_ok "AMUD Store catalog provisioned in guest and on host"
 
 # 8. Configure Systemd Service inside Guest
 msg_info "Configuring amud systemd daemon inside LXC guest"
+pct exec "$CT_ID" -- mkdir -p /etc/amud
+printf 'AMUD_AGENT_SECRET=%s\n' "$AMUD_AGENT_SECRET" | pct exec "$CT_ID" -- tee /etc/amud/amud.env >/dev/null
+pct exec "$CT_ID" -- chmod 600 /etc/amud/amud.env
 pct exec "$CT_ID" -- bash -c "cat << 'EOF' > /etc/systemd/system/amud.service
 [Unit]
 Description=AMUD Dashboard Server
@@ -259,7 +261,7 @@ Environment=PORT=8000
 Environment=BIND_ADDR=0.0.0.0
 Environment=DB_PATH=/opt/amud/data/amud.db
 Environment=AMUD_SOCKET_PATH=/opt/amud/run/amud.sock
-Environment=AMUD_AGENT_SECRET=${AMUD_AGENT_SECRET}
+EnvironmentFile=/etc/amud/amud.env
 Environment=AMUD_ENABLE_PROXMOX=true
 Environment=AMUD_STORE_CATALOG=/opt/amud/store-catalog
 
@@ -300,6 +302,10 @@ rm -f /tmp/amud-agent /tmp/amud-cli /tmp/amud-SHA256SUMS
 msg_ok "amud-agent and amud-cli binaries installed on host"
 
 msg_info "Installing amud-agent systemd service on Proxmox host"
+mkdir -p /etc/amud
+umask 077
+printf 'AMUD_AGENT_SECRET=%s\n' "$AMUD_AGENT_SECRET" > /etc/amud/amud-agent.env
+chmod 600 /etc/amud/amud-agent.env
 cat << EOF > /etc/systemd/system/amud-agent.service
 [Unit]
 Description=AMUD Host Telemetry Agent
@@ -311,7 +317,7 @@ ExecStart=/usr/local/bin/amud-agent
 Restart=always
 RestartSec=5
 Environment=AMUD_SOCKET_PATH=/opt/amud/run/amud.sock
-Environment=AMUD_AGENT_SECRET=${AMUD_AGENT_SECRET}
+EnvironmentFile=/etc/amud/amud-agent.env
 Environment=AMUD_STORE_CATALOG=/opt/amud/store-catalog
 Environment=AMUD_STORE_DIR=/var/lib/amud/store
 
@@ -347,14 +353,13 @@ AMUD-Dashboard (LXC OS: Debian 12 - Native Service)
 ==============================================================
   Local IP Address: http://__IP__
   Access UI / API:   http://__IP__:8000 (Port 8000) # NOSONAR — intentional clear-text LAN URL
-  First login:       user admin — password: __ADMIN_PASS__
-  Root Console:      username: root — password: __ROOT_PASS__
+  First login:       user admin — password is in the guest journal (journalctl -u amud)
+  Root Console:      username root — password was printed once by the installer
 ==============================================================
 EOF
 )
 TEMP_MOTD="${TEMPLATE_MOTD//__IP__/$CT_IP_ADDR}"
-TEMP_MOTD="${TEMP_MOTD//__ROOT_PASS__/$LXC_ROOT_PASSWORD}"
-echo "${TEMP_MOTD//__ADMIN_PASS__/$BOOTSTRAP_PASS}" > /tmp/amud-motd
+echo "$TEMP_MOTD" > /tmp/amud-motd
 pct push "$CT_ID" /tmp/amud-motd /etc/motd
 rm -f /tmp/amud-motd
 

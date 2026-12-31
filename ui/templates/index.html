@@ -21,7 +21,7 @@
     <!-- Alpine.js for drawer state / bindings -->
     <script defer src="/static/vendor/alpine.min.js"></script>
     <!-- Lucide Vector Icons -->
-    <script src="/static/vendor/lucide.min.js"></script>
+    <script defer src="/static/vendor/lucide.min.js"></script>
     <script src="/static/admin.js"></script>
     <script id="amud-theme-config" type="application/json">{{theme_scheduler_config}}</script>
     <script src="/static/theme-scheduler.js?v={{app_version}}"></script>
@@ -842,10 +842,12 @@
 
     <script nonce="{{csp_nonce}}">
 
-        // Init Lucide vector icons
-        if (typeof lucide !== 'undefined') {
-            lucide.createIcons();
-        }
+        // Init Lucide vector icons after the deferred script has loaded.
+        document.addEventListener('DOMContentLoaded', function () {
+            if (typeof lucide !== 'undefined') {
+                lucide.createIcons();
+            }
+        });
 
         function checkUpdateBannerDismissal() {
             const banner = document.getElementById('update-banner');

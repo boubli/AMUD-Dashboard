@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+name="amud-agent"
+command="/usr/local/bin/amud-agent"
+command_background=true
+pidfile="/run/amud-agent.pid"
+
+depend() {
+  need net
+}
+
+start_pre() {
+  set -a
+  # shellcheck disable=SC1091
+  . /etc/amud/amud.env
+  set +a
+  export AMUD_SOCKET_PATH=/opt/amud/run/amud.sock
+  export AMUD_STORE_CATALOG=/opt/amud/store-catalog
+  export AMUD_STORE_DIR=/var/lib/amud/store
+}

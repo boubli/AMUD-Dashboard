@@ -149,10 +149,12 @@ Treat the Docker socket mount as a **trust boundary**: read-only (`:ro`) protect
 
 ## Production checklist
 
-1. Change the default `admin` password under **Settings → Security**.
+1. Change the bootstrap `admin` password under **Settings → Security**. There is no shared default password.
 2. Use a restricted Proxmox API token (read-only audit), not root credentials.
 3. Terminate TLS at a reverse proxy; set `AMUD_SECURE_COOKIES=1`.
 4. Do not expose port `8000` to the public internet without authentication and TLS.
 5. Do not expose agent port `8050` without TLS. Plain remote TCP needs `AMUD_AGENT_ALLOW_PLAINTEXT=1` and a path you already encrypt.
 6. Behind a reverse proxy, set `AMUD_TRUSTED_PROXIES` (or `AMUD_TRUST_PROXY=1`) only if clients cannot reach AMUD directly.
 7. Rotate `AMUD_AGENT_SECRET` and Proxmox tokens if they were ever exposed in logs or chat.
+8. On a Proxmox host, keep `/etc/pve/pve-root-ca.pem` readable by the agent so the API certificate can be verified. `AMUD_PVE_INSECURE=1` restores the old trust-all behaviour.
+9. LDAP and OIDC are compile-time features. A lean build ignores those settings.

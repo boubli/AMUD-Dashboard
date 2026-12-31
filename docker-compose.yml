@@ -2,7 +2,7 @@ version: '3.8'
 
 services:
   app:
-    image: tradmss/amud-dashboard:latest
+    image: tradmss/amud-dashboard:${AMUD_IMAGE_TAG:?Set AMUD_IMAGE_TAG to a release tag, not latest}
     container_name: amud_app
     restart: always
     mem_limit: 200m
@@ -14,7 +14,7 @@ services:
       # - AMUD_SECRETS_KEY=${AMUD_SECRETS_KEY}
       - PUID=${PUID:-99}
       - PGID=${PGID:-100}
-      - AMUD_SOCKET_MODE=666
+      - AMUD_SOCKET_MODE=660
       - PORT=8000
       - AMUD_SOCKET_PATH=/var/run/amud/amud.sock
       - AMUD_AGENT_SECRET=${AMUD_AGENT_SECRET:?Set AMUD_AGENT_SECRET in .env or environment}
@@ -29,7 +29,7 @@ services:
       - amud_run:/var/run/amud
 
   agent:
-    image: tradmss/amud-dashboard:latest
+    image: tradmss/amud-dashboard:${AMUD_IMAGE_TAG:?Set AMUD_IMAGE_TAG to a release tag, not latest}
     container_name: amud_agent
     user: "0:0"
     entrypoint: ["/app/amud-agent"]

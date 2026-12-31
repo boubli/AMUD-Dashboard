@@ -7,7 +7,7 @@
     <link rel="icon" href="{{favicon_url}}" type="{{favicon_type}}">
     <meta name="csrf-token" content="{{csrf_token}}">
     <link rel="stylesheet" href="/static/style.css?v={{app_version}}">
-    <script src="/static/vendor/lucide.min.js"></script>
+    <script defer src="/static/vendor/lucide.min.js"></script>
     <!-- I18N_CONFIG -->
     <script src="/static/i18n.js?v={{app_version}}"></script>
     <script src="/static/theme-engine.js?v={{app_version}}"></script>
@@ -85,7 +85,9 @@
     </div>
     <script src="/static/store.js?v={{app_version}}" nonce="{{csp_nonce}}"></script>
     <script nonce="{{csp_nonce}}">
-        if (window.lucide) { lucide.createIcons(); }
+        document.addEventListener('DOMContentLoaded', function () {
+            if (window.lucide) { lucide.createIcons(); }
+        });
     </script>
 </body>
 </html>

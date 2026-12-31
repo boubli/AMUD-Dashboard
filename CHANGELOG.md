@@ -33,6 +33,8 @@ All notable changes to AMUD Dashboard are documented here and on the docs site.
 - The default `amud-server` and `amud-agent` builds are lean. RSS, extra integrations, media, smart home, LDAP, OIDC, importers, and self-update are optional Cargo features. Release binaries use `--features full` and the agent `store` feature. The Docker image enables the same server features except self-update. Build the agent without `store` for a telemetry-only node
 - Homepage and Homarr import parsers live in `amud-cli import`. The settings page keeps the import buttons only when the server is built with `importers`
 - `scripts/pack-assets.sh` writes `amud-logos.tar.gz` and `amud-themes.tar.gz`. The shipped UI still includes the full logo and theme set
+- Release workflow builds static musl binaries. The Docker publish workflow builds amd64 and arm64. `setup-linux.sh` installs a tagged release on systemd or OpenRC
+- The Proxmox installer refuses to destroy an existing container, stores the agent secret in a 0600 environment file, and no longer writes passwords to the MOTD
 - Store passwords stay out of the Compose file, remove keeps volumes unless you ask to delete them, and the lockfile is written only after a job succeeds
 - Secret fields are not stored when encryption fails
 

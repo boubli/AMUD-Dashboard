@@ -48,7 +48,7 @@
     </style>
     <style id="amud-custom-css">{{custom_css}}</style>
 
-    <script src="/static/vendor/lucide.min.js"></script>
+    <script defer src="/static/vendor/lucide.min.js"></script>
 </head>
 <body data-theme-id="{{active_theme_id}}" class="login-page theme-{{active_theme_id}} {{video_bg_class}}">
     {{video_bg_element}}
@@ -95,7 +95,7 @@
     </div>
 
     <script nonce="{{csp_nonce}}">
-        lucide.createIcons();
+        document.addEventListener('DOMContentLoaded', function () { lucide.createIcons(); });
         if (new URLSearchParams(globalThis.window.location.search).get('error') === '1') {
             document.getElementById('error-message').style.display = 'block';
             globalThis.window.history.replaceState({}, document.title, "/login");

@@ -7,7 +7,7 @@ sidebar_position: 3
 Deploying AMUD in a Docker environment containerizes the entire dashboard and telemetry ecosystem. We publish pre-built **amd64** (`x86_64`) images on Docker Hub for instant setup on typical Intel/AMD hosts.
 
 :::info ARM64 / Raspberry Pi / Ampere
-The Docker image is **amd64 only**. On ARM64 hosts, use the [native Linux install](/docs/installation/linux) or `update-amud.sh` — GitHub Releases ship `amud-server-arm64` and `amud-agent-arm64` binaries.
+The publish workflow builds `linux/amd64` and `linux/arm64`. Pin Compose to a release tag with `AMUD_IMAGE_TAG`. Do not use the mutable `latest` tag.
 :::
 
 ---

@@ -10,7 +10,7 @@ AMUD features a professional **Autopilot Installer** specifically built for Prox
 
 ## 1. Architecture Overview
 
-To understand the installation steps, it is helpful to visualize how AMUD achieves its ultra-low resource profile (~26MB RAM combined):
+The container is created with 256 MiB of RAM. That is an allocation, not a measured resident size. The installer no longer destroys an existing container id, and it stops if the GitHub release cannot be resolved.
 
 ```
 +---------------------------------------------------------------------------------+
@@ -51,7 +51,7 @@ The system is decoupled into two lightweight Rust daemons:
 Run the following command in your Proxmox Host shell as the `root` user:
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/boubli/AMUD-Dashboard/main/setup-amud.sh | bash
+Download `setup-amud.sh` from a tagged release, read it, then run that file. Do not pipe `main` into bash.
 ```
 
 ### What the Script Installs and Configures

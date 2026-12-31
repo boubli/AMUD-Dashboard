@@ -47,6 +47,44 @@ impl rustls::client::danger::ServerCertVerifier for NoVerifier {
     }
 }
 
+fn pve_tls_config() -> rustls::ClientConfig {
+    let insecure = std::env::var("AMUD_PVE_INSECURE")
+        .map(|v| matches!(v.trim(), "1" | "true" | "yes"))
+        .unwrap_or(false);
+    let ca_path = std::env::var("AMUD_PVE_CA")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "/etc/pve/pve-root-ca.pem".to_string());
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    if let Ok(pem) = std::fs::read(&ca_path) {
+        let mut cursor = std::io::Cursor::new(pem);
+        for cert in rustls_pemfile::certs(&mut cursor).flatten() {
+            let _ = roots.add(cert);
+        }
+    }
+    let builder = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .expect("TLS protocol versions");
+    if insecure || !std::path::Path::new(&ca_path).exists() {
+        // Proxmox ships a private CA. Without that file, keep the previous
+        // loopback behaviour and say so. Set AMUD_PVE_CA when the CA lives elsewhere.
+        if !insecure {
+            eprintln!(
+                "PVE TLS: {ca_path} is missing, so the Proxmox certificate is not verified. Install the CA or set AMUD_PVE_INSECURE=0 after placing it."
+            );
+        }
+        builder
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(NoVerifier))
+            .with_no_client_auth()
+    } else {
+        builder.with_root_certificates(roots).with_no_client_auth()
+    }
+}
+
 type PveHttpsClient = Client<
     hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector>,
     Empty<Bytes>,
@@ -56,14 +94,7 @@ static PVE_CLIENT: OnceLock<PveHttpsClient> = OnceLock::new();
 
 pub(crate) fn pve_https_client() -> &'static PveHttpsClient {
     PVE_CLIENT.get_or_init(|| {
-        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .expect("TLS protocol versions")
-        .dangerous()
-        .with_custom_certificate_verifier(Arc::new(NoVerifier))
-        .with_no_client_auth();
+        let tls = pve_tls_config();
 
         let https = hyper_rustls::HttpsConnectorBuilder::new()
             .with_tls_config(tls)

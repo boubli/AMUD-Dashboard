@@ -1,0 +1,22 @@
+#!/sbin/openrc-run
+name="amud-server"
+command="/usr/local/bin/amud-server"
+command_user="amud:amud"
+command_background=true
+pidfile="/run/amud-server.pid"
+directory="/opt/amud"
+
+depend() {
+  need net
+}
+
+start_pre() {
+  set -a
+  # shellcheck disable=SC1091
+  . /etc/amud/amud.env
+  set +a
+  export PORT=8000 BIND_ADDR=0.0.0.0
+  export DB_PATH=/opt/amud/data/amud.db
+  export AMUD_SOCKET_PATH=/opt/amud/run/amud.sock
+  export AMUD_STORE_CATALOG=/opt/amud/store-catalog
+}

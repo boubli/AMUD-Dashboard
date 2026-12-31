@@ -44,7 +44,7 @@ In **Docker**, expect roughly **30–50 MB idle** (peak ~150 MB with many integr
 **Correct method:** run the official install script on your **Proxmox VE host** as `root`. This is a **native LXC install** — not a generic Docker helper script.
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/boubli/AMUD-Dashboard/main/setup-amud.sh | bash
+Download `setup-amud.sh` from a tagged GitHub release and run that file on the Proxmox host. Do not pipe `main` into bash.
 ```
 
 The script provisions a Debian 12 LXC, installs `amud-server`, and deploys `amud-agent` on the hypervisor.

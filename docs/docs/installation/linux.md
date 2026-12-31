@@ -73,27 +73,31 @@ Save the generated value; you will need to add it to the environment configurati
 
 We distribute pre-compiled `x86_64` and `arm64` binaries for every stable release. On ARM64, use `update-amud.sh` (it picks `amud-server-arm64` / `amud-agent-arm64` automatically) or download the `-arm64` assets manually.
 
-:::note Docker vs native on ARM64
-Docker Hub images are **amd64 only**. For ARM64 homelabs, prefer native install below rather than running an emulated amd64 container.
+:::note Release binaries
+Native installs should use the static musl binaries from a tagged GitHub release and verify `SHA256SUMS`. Do not pipe an installer from `main`.
 :::
 
 Download the dashboard server, telemetry agent, and frontend UI templates:
 
+Prefer `setup-linux.sh` from a tagged release. It verifies checksums and installs the Store catalog.
+
 ```bash
-# 1. Download and install the amud-server binary
-wget https://github.com/boubli/AMUD-Dashboard/releases/latest/download/amud-server
-chmod +x amud-server
-sudo mv amud-server /usr/local/bin/
-
-# 2. Download and install the amud-agent binary
-wget https://github.com/boubli/AMUD-Dashboard/releases/latest/download/amud-agent
-chmod +x amud-agent
-sudo mv amud-agent /usr/local/bin/
-
-# 3. Download and extract the static frontend UI assets
-wget https://github.com/boubli/AMUD-Dashboard/releases/latest/download/ui.tar.gz
-sudo tar -xzf ui.tar.gz -C /opt/amud/ui/
+TAG=vX.Y.Z   # the release you are installing
+curl --proto '=https' --tlsv1.2 -fsSLO "https://github.com/boubli/AMUD-Dashboard/releases/download/${TAG}/SHA256SUMS"
+# Download the release script from the same tag, then verify it if you vendor a checksum.
+sudo AMUD_RELEASE_TAG="$TAG" bash setup-linux.sh
 ```
+
+Manual download, after checking each file against `SHA256SUMS`:
+
+```bash
+TAG=vX.Y.Z   # the release you are installing
+base="https://github.com/boubli/AMUD-Dashboard/releases/download/${TAG}"
+wget "$base/amud-server" "$base/amud-agent" "$base/amud-cli" "$base/ui.tar.gz" "$base/store-catalog.tar.gz" "$base/SHA256SUMS"
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+On ARM64 use the `-arm64` binary names.
 
 ---
 
@@ -233,9 +237,8 @@ Navigate to your server's IP address on port 8000:
 http://<YOUR_SERVER_IP>:8000/
 ```
 
-:::tip Default Credentials
-- **Username**: `admin`
-- **Password**: `password` (or `admin` depending on configuration)
+:::tip First login
+There is no default password. On first boot the server creates `admin` and prints a random password once. Read it with `journalctl -u amud-server` or the unit name you installed. Change it after signing in.
 :::
 
 ---

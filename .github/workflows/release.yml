@@ -34,16 +34,23 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-amd64-cargo-
 
-      - name: Build Projects in Release Mode
-        run: GIT_TAG=${GITHUB_REF#refs/tags/} cargo build --release --locked -p amud-server --features full && GIT_TAG=${GITHUB_REF#refs/tags/} cargo build --release --locked -p amud-agent --features store && cargo build --release --locked -p amud-cli
+      - name: Build static musl binaries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          rustup target add x86_64-unknown-linux-musl
+          export GIT_TAG=${GITHUB_REF#refs/tags/}
+          cargo build --release --locked --target x86_64-unknown-linux-musl -p amud-server --features full
+          cargo build --release --locked --target x86_64-unknown-linux-musl -p amud-agent --features store
+          cargo build --release --locked --target x86_64-unknown-linux-musl -p amud-cli
 
       - name: Stage amd64 binaries
         run: |
           set -euxo pipefail
           mkdir -p release-out
-          cp target/release/amud-server release-out/amud-server
-          cp target/release/amud-agent release-out/amud-agent
-          cp target/release/amud-cli release-out/amud-cli
+          cp target/x86_64-unknown-linux-musl/release/amud-server release-out/amud-server
+          cp target/x86_64-unknown-linux-musl/release/amud-agent release-out/amud-agent
+          cp target/x86_64-unknown-linux-musl/release/amud-cli release-out/amud-cli
           ls -la release-out/
 
       - name: Upload amd64 binaries
@@ -75,16 +82,23 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-arm64-cargo-
 
-      - name: Build Projects in Release Mode
-        run: GIT_TAG=${GITHUB_REF#refs/tags/} cargo build --release --locked -p amud-server --features full && GIT_TAG=${GITHUB_REF#refs/tags/} cargo build --release --locked -p amud-agent --features store && cargo build --release --locked -p amud-cli
+      - name: Build static musl binaries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          rustup target add aarch64-unknown-linux-musl
+          export GIT_TAG=${GITHUB_REF#refs/tags/}
+          cargo build --release --locked --target aarch64-unknown-linux-musl -p amud-server --features full
+          cargo build --release --locked --target aarch64-unknown-linux-musl -p amud-agent --features store
+          cargo build --release --locked --target aarch64-unknown-linux-musl -p amud-cli
 
       - name: Stage arm64 binaries
         run: |
           set -euxo pipefail
           mkdir -p release-out
-          cp target/release/amud-server release-out/amud-server-arm64
-          cp target/release/amud-agent release-out/amud-agent-arm64
-          cp target/release/amud-cli release-out/amud-cli-arm64
+          cp target/aarch64-unknown-linux-musl/release/amud-server release-out/amud-server-arm64
+          cp target/aarch64-unknown-linux-musl/release/amud-agent release-out/amud-agent-arm64
+          cp target/aarch64-unknown-linux-musl/release/amud-cli release-out/amud-cli-arm64
           ls -la release-out/
 
       - name: Upload arm64 binaries

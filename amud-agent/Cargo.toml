@@ -17,6 +17,7 @@ http-body-util = "0.1"
 hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "tls12", "ring"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "tls12", "std", "logging"] }
 rustls-pemfile = "2"
+webpki-roots = "0.26"
 getrandom = "0.2"
 mimalloc = { version = "0.1", default-features = false, optional = true }
 

@@ -40,7 +40,7 @@ Catalog files are checksummed byte for byte, so they are stored with LF line end
 
 Store jobs run on the **agent**, never in the dashboard process. A node is offered for installs only when its agent reports the `store` capability, which requires all of these:
 
-- Docker is enabled on the agent (`/var/run/docker.sock` is present, or `AMUD_DOCKER=1`)
+- Docker is enabled on the agent (the Docker or Podman socket is present, or `AMUD_DOCKER=1`). Override the path with `AMUD_DOCKER_SOCK`.
 - `docker compose version` works for the agent user, which means the Docker CLI and the Compose v2 plugin are installed
 - A catalog with at least one valid manifest is readable
 - `AMUD_STORE_DIR` is an absolute path (default `/var/lib/amud/store`)
@@ -66,6 +66,8 @@ Passwords are not written into the Compose file. The rendered template keeps a `
 The lockfile entry is written only after the agent reports success. A failed install runs `docker compose down` and keeps volumes. A failed upgrade leaves the running containers as they are. Remove keeps named volumes unless you confirm deleting them. The dashboard refuses a second job for the same app on the same node, and a job that is still open when the agent disconnects, the server restarts, or twenty minutes pass is marked failed.
 
 An upgrade reuses the inputs stored at install. A blank password in an upgrade form keeps the stored secret.
+
+Dry-run and install check that each requested host port is free. A CLI install records `cli-install.json` under the store directory. The dashboard Installed tab does not list that install until you adopt the app. Pass secrets with `--set-file name=path` rather than `--set name=value`.
 
 The server sends the catalog version and a fingerprint of the manifest and Compose file with every job. The agent refuses the job if its own copy differs. Each agent runs one Store job at a time.
 
