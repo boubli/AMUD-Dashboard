@@ -809,7 +809,7 @@ pub(crate) fn sanitize_clock_timezone(value: &str) -> String {
 
 pub(crate) fn sanitize_clock_time_format(value: &str) -> String {
     match value.trim().to_lowercase().as_str() {
-        "24h" | "24" | "HH" => "24h".into(),
+        "24h" | "24" | "hh" => "24h".into(),
         _ => "12h".into(),
     }
 }
