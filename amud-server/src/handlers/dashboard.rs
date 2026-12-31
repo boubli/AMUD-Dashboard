@@ -235,7 +235,8 @@ async fn render_page(
     let widgets_html = match mode {
         PageMode::Dashboard => {
             let widgets = with_db(state.db.clone(), load_dashboard_widgets).await;
-            super::widgets::render_dashboard_widgets(&widgets, is_guest).await
+            super::widgets::render_dashboard_widgets(&widgets, is_guest, &state.http_clients.strict)
+                .await
         }
         PageMode::Feeds => String::new(),
     };
@@ -377,114 +378,16 @@ async fn render_page(
         String::new()
     };
 
-    let mut result = crate::i18n::render_template(index_tmpl, &branding.ui_language)
-        .replace("/* ROOT_CSS */", &root_css)
-        .replace("{{app_name}}", &safe_app_name)
-        .replace("{{tagline}}", &safe_tagline)
-        .replace("{{page_title_suffix}}", &page_title_suffix)
-        .replace("<!-- FEEDS_NAV -->", &feeds_nav)
-        .replace("{{main_grid_class}}", main_grid_class)
-        .replace("{{body_page_class}}", body_page_class)
-        .replace(
-            "{{proxmox_enabled}}",
-            if proxmox_enabled { "true" } else { "false" },
-        )
-        .replace("{{custom_bg_url}}", &safe_css_url(&branding.custom_bg_url));
-
-    result = apply_app_logo_template(result, &branding.app_logo, &branding.app_name);
-
-    let result = result
-        .replace("{{accent_color}}", &safe_accent)
-        .replace("{{glass_blur_intensity}}", &safe_glass_blur)
-        .replace("{{glass_opacity}}", &safe_glass_opacity)
-        .replace("{{bento_radius}}", &safe_bento_radius)
-        .replace("<!-- APPS_GRID -->", &apps_html)
-        .replace("<!-- WOL_SECTION -->", &wol_html)
-        .replace("<!-- STREAMS_ROW -->", &streams_html)
-        .replace("<!-- FEED_HERO -->", &feed_hero_html)
-        .replace("<!-- CATEGORY_TABS -->", &category_tabs_html)
-        .replace("<!-- DASHBOARD_WIDGETS -->", &widgets_html)
-        .replace("<!-- SUPPORT_SECTION -->", &support_html)
-        .replace("<!-- AUTH_BUTTONS -->", &auth_buttons)
-        .replace("{{username}}", &escape_html(username))
-        .replace(
-            "{{is_anonymous}}",
-            if session.is_none() { "true" } else { "false" },
-        )
-        .replace("{{weather_latitude}}", &safe_weather_lat)
-        .replace("{{weather_longitude}}", &safe_weather_lon)
-        .replace("{{weather_temp_unit}}", &escape_html(weather_temp_unit))
-        .replace("{{clock_config_json}}", &clock_config_json)
-        .replace("{{search_config_json}}", &search_config_json)
-        .replace(
-            "<!-- SEARCH_ENGINE_OPTIONS -->",
-            &search_engine_options_html,
-        )
-        .replace("<!-- CATEGORY_OPTIONS -->", &category_options_html)
-        .replace("{{csrf_token}}", &safe_csrf_meta)
-        .replace("{{telemetry_public}}", telemetry_public)
-        .replace(
-            "{{hide_telemetry}}",
-            if hide_telemetry { "true" } else { "false" },
-        )
-        .replace("{{total_apps}}", &total_apps.to_string())
-        .replace("{{custom_css}}", custom_css)
-        .replace("{{app_names_json}}", &app_names_json)
-        .replace("{{is_admin}}", if is_admin { "true" } else { "false" })
-        .replace(
-            "{{webgl_effects_enabled}}",
-            if settings
-                .get("webgl_effects_enabled")
-                .map(|s| s.as_str() != "0")
-                .unwrap_or(true)
-            {
-                "1"
-            } else {
-                "0"
-            },
-        )
-        .replace(
-            "{{greeting_animations_enabled}}",
-            if settings
-                .get("greeting_animations_enabled")
-                .map(|s| s.as_str() != "0")
-                .unwrap_or(true)
-            {
-                "1"
-            } else {
-                "0"
-            },
-        )
-        .replace("{{webgl_preload_script}}", &webgl_preload_script)
-        .replace(
-            "{{admin_drag_script}}",
-            if is_admin
-                && settings
-                    .get("dashboard_reorder_enabled")
-                    .map(|s| s.as_str() != "0")
-                    .unwrap_or(true)
-            {
-                r#"<script src="/static/drag.js"></script>"#
-            } else {
-                ""
-            },
-        )
-        .replace("{{app_version}}", &safe_app_version)
-        .replace(
-            "{{update_status_class}}",
-            &escape_html(&update_status_class),
-        )
-        .replace("{{update_banner}}", &update_banner);
-
-    // Theme mode (light/dark)
-    let theme_mode = &branding.theme_mode;
-    let theme_scheduler_config = build_theme_scheduler_json(&settings, theme_mode);
-    let result = result
-        .replace("{{theme_mode}}", &escape_html(theme_mode))
-        .replace("{{active_theme_id}}", &safe_active_theme_id)
-        .replace("{{theme_scheduler_config}}", &theme_scheduler_config);
-
-    // Video wallpaper support
+    let rendered = crate::i18n::render_template(index_tmpl, &branding.ui_language);
+    let result = apply_app_logo_template(rendered, &branding.app_logo, &branding.app_name);
+    let custom_bg = safe_css_url(&branding.custom_bg_url);
+    let username_html = escape_html(username);
+    let weather_unit = escape_html(weather_temp_unit);
+    let total_apps_text = total_apps.to_string();
+    let update_class = escape_html(&update_status_class);
+    let theme_mode = branding.theme_mode.clone();
+    let theme_mode_html = escape_html(&theme_mode);
+    let theme_scheduler_config = build_theme_scheduler_json(&settings, &theme_mode);
     let bg_url = &branding.custom_bg_url;
     let is_video_bg = bg_url.ends_with(".mp4") || bg_url.ends_with(".webm");
     let video_bg_element = if is_video_bg {
@@ -500,12 +403,103 @@ async fn render_page(
     } else {
         String::new()
     };
-    let result = result
-        .replace(
-            "{{video_bg_class}}",
-            if is_video_bg { "has-video-bg" } else { "" },
-        )
-        .replace("{{video_bg_element}}", &video_bg_element);
+    let webgl_flag = if settings
+        .get("webgl_effects_enabled")
+        .map(|s| s.as_str() != "0")
+        .unwrap_or(true)
+    {
+        "1"
+    } else {
+        "0"
+    };
+    let greeting_flag = if settings
+        .get("greeting_animations_enabled")
+        .map(|s| s.as_str() != "0")
+        .unwrap_or(true)
+    {
+        "1"
+    } else {
+        "0"
+    };
+    let drag_script = if is_admin
+        && settings
+            .get("dashboard_reorder_enabled")
+            .map(|s| s.as_str() != "0")
+            .unwrap_or(true)
+    {
+        r#"<script src="/static/drag.js"></script>"#
+    } else {
+        ""
+    };
+    let result = crate::templates::apply_replacements(
+        &result,
+        &[
+            ("/* ROOT_CSS */", &root_css),
+            ("{{app_name}}", &safe_app_name),
+            ("{{tagline}}", &safe_tagline),
+            ("{{page_title_suffix}}", &page_title_suffix),
+            ("<!-- FEEDS_NAV -->", &feeds_nav),
+            ("{{main_grid_class}}", main_grid_class),
+            ("{{body_page_class}}", body_page_class),
+            (
+                "{{proxmox_enabled}}",
+                if proxmox_enabled { "true" } else { "false" },
+            ),
+            ("{{custom_bg_url}}", &custom_bg),
+            ("{{accent_color}}", &safe_accent),
+            ("{{glass_blur_intensity}}", &safe_glass_blur),
+            ("{{glass_opacity}}", &safe_glass_opacity),
+            ("{{bento_radius}}", &safe_bento_radius),
+            ("<!-- APPS_GRID -->", &apps_html),
+            ("<!-- WOL_SECTION -->", &wol_html),
+            ("<!-- STREAMS_ROW -->", &streams_html),
+            ("<!-- FEED_HERO -->", &feed_hero_html),
+            ("<!-- CATEGORY_TABS -->", &category_tabs_html),
+            ("<!-- DASHBOARD_WIDGETS -->", &widgets_html),
+            ("<!-- SUPPORT_SECTION -->", &support_html),
+            ("<!-- AUTH_BUTTONS -->", &auth_buttons),
+            ("{{username}}", &username_html),
+            (
+                "{{is_anonymous}}",
+                if session.is_none() { "true" } else { "false" },
+            ),
+            ("{{weather_latitude}}", &safe_weather_lat),
+            ("{{weather_longitude}}", &safe_weather_lon),
+            ("{{weather_temp_unit}}", &weather_unit),
+            ("{{clock_config_json}}", &clock_config_json),
+            ("{{search_config_json}}", &search_config_json),
+            (
+                "<!-- SEARCH_ENGINE_OPTIONS -->",
+                &search_engine_options_html,
+            ),
+            ("<!-- CATEGORY_OPTIONS -->", &category_options_html),
+            ("{{csrf_token}}", &safe_csrf_meta),
+            ("{{telemetry_public}}", telemetry_public),
+            (
+                "{{hide_telemetry}}",
+                if hide_telemetry { "true" } else { "false" },
+            ),
+            ("{{total_apps}}", &total_apps_text),
+            ("{{custom_css}}", custom_css),
+            ("{{app_names_json}}", &app_names_json),
+            ("{{is_admin}}", if is_admin { "true" } else { "false" }),
+            ("{{webgl_effects_enabled}}", webgl_flag),
+            ("{{greeting_animations_enabled}}", greeting_flag),
+            ("{{webgl_preload_script}}", &webgl_preload_script),
+            ("{{admin_drag_script}}", drag_script),
+            ("{{app_version}}", &safe_app_version),
+            ("{{update_status_class}}", &update_class),
+            ("{{update_banner}}", &update_banner),
+            ("{{theme_mode}}", &theme_mode_html),
+            ("{{active_theme_id}}", &safe_active_theme_id),
+            ("{{theme_scheduler_config}}", &theme_scheduler_config),
+            (
+                "{{video_bg_class}}",
+                if is_video_bg { "has-video-bg" } else { "" },
+            ),
+            ("{{video_bg_element}}", &video_bg_element),
+        ],
+    );
 
     let result = apply_branding_head(result, &branding);
 

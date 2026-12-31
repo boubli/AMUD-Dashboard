@@ -58,7 +58,10 @@ async fn poll_ha_template(
     if !resp.status().is_success() {
         return None;
     }
-    let body = resp.text().await.ok()?;
+    let body = crate::http_client::read_body_capped(resp, 256 * 1024)
+        .await
+        .ok()?;
+    let body = String::from_utf8(body).ok()?;
     summary_from_template_json(&body)
 }
 
@@ -77,7 +80,10 @@ async fn poll_ha_states_fallback(
     else {
         return telemetry;
     };
-    let Ok(states) = resp.json::<Vec<HaState>>().await else {
+    let Ok(bytes) = crate::http_client::read_body_capped(resp, 2 * 1024 * 1024).await else {
+        return telemetry;
+    };
+    let Ok(states) = serde_json::from_slice::<Vec<HaState>>(&bytes) else {
         return telemetry;
     };
 

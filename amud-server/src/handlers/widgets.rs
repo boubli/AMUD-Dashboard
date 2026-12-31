@@ -80,8 +80,8 @@ pub async fn delete_widget_handler(
 pub(crate) async fn render_dashboard_widgets(
     widgets: &[crate::models::DashboardWidget],
     is_guest: bool,
+    client: &reqwest::Client,
 ) -> String {
-    let client = reqwest::Client::new();
     let visible: Vec<_> = widgets
         .iter()
         .filter(|w| !is_guest || w.guest_visible)
@@ -116,7 +116,7 @@ pub(crate) async fn render_dashboard_widgets(
                 let events = if w.content.trim().starts_with("http://")
                     || w.content.trim().starts_with("https://")
                 {
-                    crate::calendar::fetch_ics_events(&client, w.content.trim())
+                    crate::calendar::fetch_ics_events(client, w.content.trim())
                         .await
                         .unwrap_or_default()
                 } else {
@@ -125,7 +125,7 @@ pub(crate) async fn render_dashboard_widgets(
                 render_calendar_list(&events)
             }
             "arr_calendar" => {
-                let events = crate::calendar::fetch_arr_calendar_lines(&client, &w.content).await;
+                let events = crate::calendar::fetch_arr_calendar_lines(client, &w.content).await;
                 render_calendar_list(&events)
             }
             "datetime" => format!(

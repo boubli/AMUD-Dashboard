@@ -101,6 +101,12 @@ impl IntegrationCache {
     }
 
     pub fn insert(&self, app_id: i64, value: Value, ttl: Duration) {
+        let size = serde_json::to_vec(&value)
+            .map(|b| b.len())
+            .unwrap_or(usize::MAX);
+        if size > 64 * 1024 {
+            return;
+        }
         let mut inner = self.inner.write().unwrap();
         inner.access_order.retain(|id| *id != app_id);
         inner.access_order.push(app_id);

@@ -49,6 +49,41 @@ pub(crate) fn escape_html(input: &str) -> String {
     out
 }
 
+/// Apply every replacement in one scan so a page is not copied once per placeholder.
+/// Values are not scanned again, so a substituted value cannot introduce another placeholder.
+pub(crate) fn apply_replacements(input: &str, replacements: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(input.len().saturating_add(1024));
+    let mut rest = input;
+    while !rest.is_empty() {
+        let mut best: Option<(usize, usize)> = None;
+        for (index, (key, _)) in replacements.iter().enumerate() {
+            if key.is_empty() {
+                continue;
+            }
+            if let Some(pos) = rest.find(key) {
+                let better = match best {
+                    Some((best_pos, best_index)) => {
+                        pos < best_pos
+                            || (pos == best_pos && key.len() > replacements[best_index].0.len())
+                    }
+                    None => true,
+                };
+                if better {
+                    best = Some((pos, index));
+                }
+            }
+        }
+        let Some((pos, index)) = best else {
+            out.push_str(rest);
+            break;
+        };
+        out.push_str(&rest[..pos]);
+        out.push_str(replacements[index].1);
+        rest = &rest[pos + replacements[index].0.len()..];
+    }
+    out
+}
+
 // Force a safe scheme on user-supplied URLs to neutralize javascript:/data: vectors.
 pub(crate) fn normalize_url(raw: &str) -> String {
     let trimmed = raw.trim();

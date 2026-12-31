@@ -84,7 +84,7 @@ pub async fn add_user_handler(
             serde_json::json!({"error": "Password is required for new users."}),
         );
     }
-    let p_hash = hash_password(&pass);
+    let p_hash = crate::auth::hash_password_off_runtime(pass).await;
     let username = form.username.trim().to_string();
     let role = form.role.clone();
     let headers = headers.clone();

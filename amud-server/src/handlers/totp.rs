@@ -57,15 +57,43 @@ pub(crate) fn issue_full_session(
 ) -> Response {
     let token = generate_session_token();
     let csrf_token = generate_session_token();
-    state.sessions.write().unwrap().insert(
-        token.clone(),
-        Session {
-            username: username.to_string(),
-            role: role.to_string(),
-            expires_at_epoch: now_epoch_secs() + 86_400,
-            csrf_token,
-        },
-    );
+    {
+        let mut sessions = state.sessions.write().unwrap();
+        let now = now_epoch_secs();
+        sessions.retain(|_, session| session.expires_at_epoch > now);
+        let mut owned: Vec<(String, u64)> = sessions
+            .iter()
+            .filter(|(_, session)| session.username == username)
+            .map(|(token, session)| (token.clone(), session.expires_at_epoch))
+            .collect();
+        owned.sort_by_key(|(_, exp)| *exp);
+        while owned.len() >= 8 {
+            if let Some((old, _)) = owned.first().cloned() {
+                sessions.remove(&old);
+                owned.remove(0);
+            } else {
+                break;
+            }
+        }
+        if sessions.len() >= 4096 {
+            if let Some(oldest) = sessions
+                .iter()
+                .min_by_key(|(_, session)| session.expires_at_epoch)
+                .map(|(token, _)| token.clone())
+            {
+                sessions.remove(&oldest);
+            }
+        }
+        sessions.insert(
+            token.clone(),
+            Session {
+                username: username.to_string(),
+                role: role.to_string(),
+                expires_at_epoch: now_epoch_secs() + 86_400,
+                csrf_token,
+            },
+        );
+    }
     let redirect_to = if must_change_password && role == "Admin" {
         "/admin/settings"
     } else {

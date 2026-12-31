@@ -172,7 +172,7 @@ pub async fn login_handler(
     } else {
         // Keep missing-user and wrong-password timing closer by doing an Argon2id hash
         // even when no stored hash exists.
-        let _ = hash_password(&password);
+        let _ = crate::auth::hash_password_off_runtime(password.clone()).await;
         record_failed_login(
             &state.login_attempts,
             LoginStage::Password,

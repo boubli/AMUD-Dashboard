@@ -5,6 +5,7 @@ services:
     image: tradmss/amud-dashboard:latest
     container_name: amud_app
     restart: always
+    mem_limit: 200m
     ports:
       - "8000:8000"
     environment:

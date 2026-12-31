@@ -50,7 +50,10 @@ pub async fn fetch_ics_events(client: &reqwest::Client, url: &str) -> Option<Vec
     if !resp.status().is_success() {
         return None;
     }
-    let body = resp.text().await.ok()?;
+    let body = crate::http_client::read_body_capped(resp, 512 * 1024)
+        .await
+        .ok()?;
+    let body = String::from_utf8(body).ok()?;
     Some(parse_ics_preview(&body))
 }
 
@@ -106,7 +109,10 @@ pub async fn fetch_arr_calendar(
     if !resp.status().is_success() {
         return None;
     }
-    let body: Vec<Value> = resp.json().await.ok()?;
+    let bytes = crate::http_client::read_body_capped(resp, 512 * 1024)
+        .await
+        .ok()?;
+    let body: Vec<Value> = serde_json::from_slice(&bytes).ok()?;
     let mut out = Vec::new();
     for item in body {
         let title = item

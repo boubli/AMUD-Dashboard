@@ -36,6 +36,9 @@ All notable changes to AMUD Dashboard are documented here and on the docs site.
 ### Fixed
 - Store adopt validates inputs, normalises the card URL, hides the card from guests, and replaces `127.0.0.1` with the node address
 - Cookie-authenticated logout, integration tests, and activity posts require the CSRF token
+- SQLite uses a busy timeout, a 2 MB cache, and WAL checkpoints. Responses are gzip-compressed, versioned static files are cacheable, and in-flight requests are capped
+- Backup uploads are streamed to disk instead of held twice in memory. Integration cache entries over 64 KiB are dropped, and sessions, share links, audit rows, and finished Store jobs are pruned
+- The sample systemd unit sets `MemoryHigh=150M` and `MemoryMax=200M`, and the Compose app service sets `mem_limit: 200m`. These limits were not measured on Linux in this change
 
 ---
 

@@ -212,6 +212,15 @@ pub(crate) fn check_agent_auth(secret: &str, server_nonce: &str, line: &str) -> 
     }
 }
 
+pub(crate) async fn hash_password_off_runtime(password: String) -> String {
+    static SLOTS: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    let slots = SLOTS.get_or_init(|| tokio::sync::Semaphore::new(2));
+    let _permit = slots.acquire().await.ok();
+    tokio::task::spawn_blocking(move || hash_password(&password))
+        .await
+        .unwrap_or_default()
+}
+
 pub(crate) fn hash_password(password: &str) -> String {
     let salt = SaltString::generate(&mut OsRng);
     Argon2::default()
@@ -433,7 +442,11 @@ pub(crate) fn clear_failed_logins(
         .unwrap()
         .remove(&login_client_key(stage, username, client));
 }
-pub(crate) fn start_session_cleanup(sessions: Arc<RwLock<HashMap<String, Session>>>) {
+pub(crate) fn start_session_cleanup(
+    sessions: Arc<RwLock<HashMap<String, Session>>>,
+    share_sessions: Arc<RwLock<HashMap<String, crate::models::ShareSession>>>,
+    db: Arc<std::sync::Mutex<rusqlite::Connection>>,
+) {
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_secs(60 * 60)).await;
@@ -442,6 +455,18 @@ pub(crate) fn start_session_cleanup(sessions: Arc<RwLock<HashMap<String, Session
                 .write()
                 .unwrap()
                 .retain(|_, session| session.expires_at_epoch > now);
+            share_sessions
+                .write()
+                .unwrap()
+                .retain(|_, session| session.expires_at_epoch > now);
+            let db = db.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                if let Ok(conn) = db.lock() {
+                    crate::audit::prune_audit(&conn);
+                    crate::store::prune_finished_jobs(&conn);
+                }
+            })
+            .await;
         }
     });
 }

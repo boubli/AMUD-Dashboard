@@ -27,6 +27,7 @@ title: Changelog
 ### Fixed
 - Secret writes abort when encryption fails instead of storing plaintext.
 - Logout, the integration test, and the activity endpoints check the CSRF token.
+- Memory bounds: SQLite cache and busy timeout, gzip responses, capped outbound bodies, streamed backup uploads, session and audit retention, and a 200 MB Compose memory limit. The 150–200 MB RSS target was not measured on Linux here.
 
 ---
 

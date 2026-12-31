@@ -135,7 +135,11 @@ pub async fn run() {
     let conn = Connection::open(&db_path).expect("Failed to open SQLite database");
     conn.execute_batch(
         "PRAGMA journal_mode=WAL;
-         PRAGMA foreign_keys=ON;",
+         PRAGMA foreign_keys=ON;
+         PRAGMA busy_timeout=5000;
+         PRAGMA synchronous=NORMAL;
+         PRAGMA cache_size=-2000;
+         PRAGMA wal_autocheckpoint=1000;",
     )
     .expect("Failed to configure SQLite database pragmas");
     let migrated_secrets = secrets::migrate_plaintext_secrets(&conn);
@@ -555,7 +559,7 @@ pub async fn run() {
     start_alert_evaluator(state.clone());
     start_telemetry_broadcaster(state.clone());
     start_agent_listener(state.clone());
-    start_session_cleanup(sessions.clone());
+    start_session_cleanup(sessions.clone(), share_sessions.clone(), shared_db.clone());
     crate::auth::start_pending_2fa_cleanup(state.pending_2fa.clone());
     start_action_results_cleanup(action_results.clone());
     start_integration_coordinator(state.clone());
@@ -761,9 +765,46 @@ pub fn build_app_router(state: Arc<AppState>) -> Router {
         .route("/api/users/delete", post(delete_user_handler))
         .route("/uploads/:filename", get(serve_upload_handler))
         .nest_service("/static", tower_http::services::ServeDir::new("ui/static"))
+        .layer(middleware::from_fn(static_cache_headers))
+        .layer(middleware::from_fn(request_budget))
+        .layer(tower_http::compression::CompressionLayer::new())
+        .layer(tower::limit::ConcurrencyLimitLayer::new(64))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             security_headers,
         ))
         .with_state(state)
+}
+
+async fn static_cache_headers(
+    req: axum::extract::Request,
+    next: middleware::Next,
+) -> axum::response::Response {
+    let versioned = req.uri().path().starts_with("/static/")
+        && req.uri().query().is_some_and(|q| q.contains("v="));
+    let mut response = next.run(req).await;
+    if versioned {
+        response.headers_mut().insert(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("public, max-age=31536000, immutable"),
+        );
+    }
+    response
+}
+
+async fn request_budget(
+    req: axum::extract::Request,
+    next: middleware::Next,
+) -> axum::response::Response {
+    let path = req.uri().path().to_string();
+    if path == "/ws" || path.ends_with("/events") {
+        return next.run(req).await;
+    }
+    match tokio::time::timeout(std::time::Duration::from_secs(30), next.run(req)).await {
+        Ok(response) => response,
+        Err(_) => axum::response::IntoResponse::into_response((
+            axum::http::StatusCode::GATEWAY_TIMEOUT,
+            "request timed out",
+        )),
+    }
 }

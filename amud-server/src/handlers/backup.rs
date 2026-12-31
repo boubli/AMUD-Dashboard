@@ -8,13 +8,39 @@ fn count_table(conn: &Connection, sql: &str) -> i64 {
     conn.query_row(sql, [], |row| row.get(0)).unwrap_or(0)
 }
 
-fn inspect_backup_bytes(bytes: &[u8]) -> Result<serde_json::Value, &'static str> {
-    if bytes.len() < 16 || &bytes[0..16] != b"SQLite format 3\0" {
+async fn spool_backup_field(
+    mut field: axum::extract::multipart::Field<'_>,
+) -> Result<std::path::PathBuf, &'static str> {
+    let path = std::env::temp_dir().join(format!(
+        "amud-backup-{}-{}.db",
+        std::process::id(),
+        crate::store::now_secs()
+    ));
+    let mut file = tokio::fs::File::create(&path)
+        .await
+        .map_err(|_| "Failed to read upload")?;
+    let mut total = 0usize;
+    while let Some(chunk) = field.chunk().await.map_err(|_| "Failed to read upload")? {
+        total = total.saturating_add(chunk.len());
+        if total > 50 * 1024 * 1024 {
+            let _ = tokio::fs::remove_file(&path).await;
+            return Err("Backup is larger than 50 MiB");
+        }
+        tokio::io::AsyncWriteExt::write_all(&mut file, &chunk)
+            .await
+            .map_err(|_| "Failed to read upload")?;
+    }
+    Ok(path)
+}
+
+fn inspect_backup_path(path: &std::path::Path) -> Result<serde_json::Value, &'static str> {
+    let mut header = [0u8; 16];
+    let mut file = std::fs::File::open(path).map_err(|_| "Failed to read upload")?;
+    use std::io::Read;
+    if file.read_exact(&mut header).is_err() || &header != b"SQLite format 3\0" {
         return Err("Invalid SQLite database file");
     }
-    let temp = std::env::temp_dir().join(format!("amud-val-{}.db", std::process::id()));
-    std::fs::write(&temp, bytes).map_err(|_| "Failed to read upload")?;
-    let conn = Connection::open(&temp).map_err(|_| "Invalid or corrupt database")?;
+    let conn = Connection::open(path).map_err(|_| "Invalid or corrupt database")?;
     let stats = serde_json::json!({
         "valid": true,
         "apps": count_table(&conn, "SELECT COUNT(*) FROM apps"),
@@ -23,7 +49,6 @@ fn inspect_backup_bytes(bytes: &[u8]) -> Result<serde_json::Value, &'static str>
         "categories": count_table(&conn, "SELECT COUNT(*) FROM categories"),
         "rss_feeds": count_table(&conn, "SELECT COUNT(*) FROM apps WHERE integration_type = 'rss'"),
     });
-    let _ = std::fs::remove_file(&temp);
     Ok(stats)
 }
 
@@ -260,7 +285,7 @@ pub async fn validate_backup_handler(
         return (*resp).into_response();
     }
 
-    let mut db_data = None;
+    let mut db_path_upload = None;
     let mut csrf = String::new();
     while let Ok(Some(field)) = multipart.next_field().await {
         let name = field.name().unwrap_or("").to_string();
@@ -269,8 +294,15 @@ pub async fn validate_backup_handler(
                 csrf = text;
             }
         } else if name == "db_file" {
-            if let Ok(bytes) = field.bytes().await {
-                db_data = Some(bytes);
+            match spool_backup_field(field).await {
+                Ok(path) => db_path_upload = Some(path),
+                Err(message) => {
+                    return api_json(
+                        StatusCode::BAD_REQUEST,
+                        serde_json::json!({"valid": false, "error": message}),
+                    )
+                    .into_response();
+                }
             }
         }
     }
@@ -278,10 +310,13 @@ pub async fn validate_backup_handler(
     let mut form_map = HashMap::new();
     form_map.insert("csrf_token".to_string(), csrf);
     if !validate_csrf(&headers, &state.sessions, Some(&Form(form_map))) {
+        if let Some(path) = db_path_upload {
+            let _ = std::fs::remove_file(path);
+        }
         return csrf_forbidden_response().into_response();
     }
 
-    let Some(bytes) = db_data else {
+    let Some(upload) = db_path_upload else {
         return api_json(
             StatusCode::BAD_REQUEST,
             serde_json::json!({"error": "No database file uploaded"}),
@@ -289,7 +324,9 @@ pub async fn validate_backup_handler(
         .into_response();
     };
 
-    match inspect_backup_bytes(&bytes) {
+    let result = inspect_backup_path(&upload);
+    let _ = std::fs::remove_file(&upload);
+    match result {
         Ok(stats) => api_json(StatusCode::OK, stats).into_response(),
         Err(message) => api_json(
             StatusCode::BAD_REQUEST,
@@ -308,7 +345,7 @@ pub async fn import_backup_handler(
         return (*resp).into_response();
     }
 
-    let mut db_data = None;
+    let mut db_path_upload = None;
     let mut csrf = String::new();
     while let Ok(Some(field)) = multipart.next_field().await {
         let name = field.name().unwrap_or("").to_string();
@@ -317,8 +354,15 @@ pub async fn import_backup_handler(
                 csrf = text;
             }
         } else if name == "db_file" {
-            if let Ok(bytes) = field.bytes().await {
-                db_data = Some(bytes);
+            match spool_backup_field(field).await {
+                Ok(path) => db_path_upload = Some(path),
+                Err(message) => {
+                    return api_json(
+                        StatusCode::BAD_REQUEST,
+                        serde_json::json!({"error": message}),
+                    )
+                    .into_response();
+                }
             }
         }
     }
@@ -326,10 +370,13 @@ pub async fn import_backup_handler(
     let mut form_map = HashMap::new();
     form_map.insert("csrf_token".to_string(), csrf);
     if !validate_csrf(&headers, &state.sessions, Some(&Form(form_map))) {
+        if let Some(path) = db_path_upload {
+            let _ = std::fs::remove_file(path);
+        }
         return csrf_forbidden_response().into_response();
     }
 
-    let Some(bytes) = db_data else {
+    let Some(upload) = db_path_upload else {
         return api_json(
             StatusCode::BAD_REQUEST,
             serde_json::json!({"error": "No database file uploaded"}),
@@ -337,9 +384,10 @@ pub async fn import_backup_handler(
         .into_response();
     };
 
-    let stats = match inspect_backup_bytes(&bytes) {
+    let stats = match inspect_backup_path(&upload) {
         Ok(s) => s,
         Err(message) => {
+            let _ = std::fs::remove_file(&upload);
             return api_json(
                 StatusCode::BAD_REQUEST,
                 serde_json::json!({"error": message}),
@@ -380,13 +428,15 @@ pub async fn import_backup_handler(
         let _ = std::fs::copy(&path, &backup_path);
     }
 
-    if std::fs::write(&path, &bytes).is_err() {
+    if std::fs::copy(&upload, &path).is_err() {
+        let _ = std::fs::remove_file(&upload);
         return api_json(
             StatusCode::INTERNAL_SERVER_ERROR,
             serde_json::json!({"error": "Failed to write database file"}),
         )
         .into_response();
     }
+    let _ = std::fs::remove_file(&upload);
 
     remove_wal_sidecars(&path);
 

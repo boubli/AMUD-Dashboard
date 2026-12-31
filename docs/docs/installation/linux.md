@@ -140,6 +140,8 @@ PrivateTmp=yes
 NoNewPrivileges=yes
 ReadWritePaths=/opt/amud/data /opt/amud/run
 ReadOnlyPaths=/opt/amud/ui
+MemoryHigh=150M
+MemoryMax=200M
 
 [Install]
 WantedBy=multi-user.target

@@ -493,6 +493,15 @@ fn append_local_log(conn: &Connection, id: &str, line: &str) {
     }
 }
 
+pub(crate) fn prune_finished_jobs(conn: &Connection) {
+    let _ = conn.execute(
+        "DELETE FROM store_jobs WHERE state IN ('succeeded', 'failed') AND id NOT IN (
+            SELECT id FROM store_jobs WHERE state IN ('succeeded', 'failed') ORDER BY created_at DESC LIMIT 200
+        )",
+        [],
+    );
+}
+
 pub(crate) fn start_job_watchdog(db: std::sync::Arc<std::sync::Mutex<Connection>>) {
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_secs(30));

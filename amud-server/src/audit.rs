@@ -234,6 +234,17 @@ pub(crate) fn list_audit_page(
     Ok((out, total))
 }
 
+pub(crate) fn prune_audit(db: &Connection) {
+    let _ = db.execute(
+        "DELETE FROM audit_log WHERE id NOT IN (SELECT id FROM audit_log ORDER BY id DESC LIMIT 10000)",
+        [],
+    );
+    let _ = db.execute(
+        "DELETE FROM audit_log WHERE created_at < datetime('now', '-90 days')",
+        [],
+    );
+}
+
 pub(crate) fn clear_audit(db: &Connection, scope: AuditScope) -> Result<i64, String> {
     ensure_audit_log_schema(db).map_err(|e| format!("audit log unavailable: {e}"))?;
     let where_sql = scope.where_sql();

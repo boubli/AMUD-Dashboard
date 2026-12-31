@@ -40,8 +40,8 @@ pub fn start_integration_coordinator(state: Arc<AppState>) {
             let integrated: Vec<App> = if visible.is_empty() {
                 Vec::new()
             } else {
-                let db = state.db.lock().unwrap();
-                load_apps_by_ids(&db, &visible)
+                crate::db::with_db(state.db.clone(), move |db| load_apps_by_ids(db, &visible))
+                    .await
                     .into_iter()
                     .filter(|a| {
                         !a.integration_type.is_empty()

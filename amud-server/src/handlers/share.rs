@@ -29,6 +29,20 @@ pub async fn share_link_handler(
 
     let share_token = crate::auth::generate_session_token();
     let expires = now_epoch_secs() + 86400;
+    {
+        let now = now_epoch_secs();
+        let mut shares = state.share_sessions.write().unwrap();
+        shares.retain(|_, session| session.expires_at_epoch > now);
+        if shares.len() >= 1024 {
+            if let Some(oldest) = shares
+                .iter()
+                .min_by_key(|(_, session)| session.expires_at_epoch)
+                .map(|(token, _)| token.clone())
+            {
+                shares.remove(&oldest);
+            }
+        }
+    }
     state.share_sessions.write().unwrap().insert(
         share_token.clone(),
         ShareSession {

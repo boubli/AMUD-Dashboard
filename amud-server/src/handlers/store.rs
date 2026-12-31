@@ -488,10 +488,11 @@ fn job_event_stream(
                 return Some((Ok(event), (state, id, sent, true, started)));
             }
             tokio::time::sleep(Duration::from_millis(400)).await;
-            let snapshot = {
-                let db = state.db.lock().unwrap();
-                crate::store::job_json(&db, &id)
-            };
+            let snapshot = crate::db::with_db(state.db.clone(), {
+                let id = id.clone();
+                move |db| crate::store::job_json(db, &id)
+            })
+            .await;
             let Some(job) = snapshot else {
                 let event = Event::default().event("error").data("unknown job");
                 return Some((Ok(event), (state, id, sent, true, started)));

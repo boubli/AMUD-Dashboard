@@ -97,8 +97,8 @@ pub async fn jellyfin_poster_handler(
         );
     }
 
-    match resp.bytes().await {
-        Ok(bytes) if !bytes.is_empty() && bytes.len() <= MAX_POSTER_BYTES => Response::builder()
+    match crate::http_client::read_body_capped(resp, MAX_POSTER_BYTES).await {
+        Ok(bytes) if !bytes.is_empty() => Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, content_type)
             .header(header::CACHE_CONTROL, "private, max-age=300")

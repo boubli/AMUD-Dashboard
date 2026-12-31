@@ -33,6 +33,24 @@ pub fn build_shared_http_clients() -> SharedHttpClients {
     }
 }
 
+/// Read a response body, stopping once `max` bytes have arrived.
+pub async fn read_body_capped(resp: reqwest::Response, max: usize) -> Result<Vec<u8>, String> {
+    if let Some(len) = resp.content_length() {
+        if len as usize > max {
+            return Err(format!("response is larger than {max} bytes"));
+        }
+    }
+    let mut out = Vec::new();
+    let mut resp = resp;
+    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+        if out.len().saturating_add(chunk.len()) > max {
+            return Err(format!("response is larger than {max} bytes"));
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
 pub fn select_http_client(clients: &SharedHttpClients, accept_invalid: bool) -> &reqwest::Client {
     if accept_invalid {
         &clients.permissive
