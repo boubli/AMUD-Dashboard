@@ -1,6 +1,9 @@
 use crate::models::App;
+#[cfg(feature = "rss")]
 use crate::security::{get_rss_url_allowed, sanitize_feed_link, sanitize_rss_feed_url};
+#[cfg(feature = "rss")]
 use chrono::{DateTime, Utc};
+#[cfg(feature = "rss")]
 use feed_rs::model::{Entry, Feed};
 use serde_json::{json, Value};
 
@@ -379,10 +382,14 @@ async fn fetch_whisparr_arr(client: &reqwest::Client, base_url: &str, key: &str)
     }))
 }
 
+#[cfg(feature = "rss")]
 const RSS_MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+#[cfg(feature = "rss")]
 const RSS_MAX_ENTRIES: usize = 3;
+#[cfg(feature = "rss")]
 const RSS_MAX_TITLE_LEN: usize = 200;
 
+#[cfg(feature = "rss")]
 fn truncate_title(title: &str) -> String {
     if title.chars().count() <= RSS_MAX_TITLE_LEN {
         return title.to_string();
@@ -390,14 +397,17 @@ fn truncate_title(title: &str) -> String {
     title.chars().take(RSS_MAX_TITLE_LEN).collect()
 }
 
+#[cfg(feature = "rss")]
 fn entry_sort_key(entry: &Entry) -> Option<DateTime<Utc>> {
     entry.published.or(entry.updated)
 }
 
+#[cfg(feature = "rss")]
 fn collect_feed_entries(feed: &Feed) -> Vec<Entry> {
     feed.entries.clone()
 }
 
+#[cfg(feature = "rss")]
 pub(crate) fn extract_feed_icon(feed: &Feed) -> Option<String> {
     feed.logo
         .as_ref()
@@ -413,6 +423,7 @@ pub(crate) fn extract_feed_icon(feed: &Feed) -> Option<String> {
         })
 }
 
+#[cfg(feature = "rss")]
 fn entry_to_json(entry: &Entry) -> Value {
     let title = entry
         .title
@@ -435,6 +446,7 @@ fn entry_to_json(entry: &Entry) -> Value {
     })
 }
 
+#[cfg(feature = "rss")]
 pub(crate) fn build_rss_entries(feed: &Feed) -> Vec<Value> {
     let mut entries = collect_feed_entries(feed);
     entries.sort_by(|a, b| {
@@ -661,113 +673,158 @@ pub async fn fetch_integration_data_uncached(
         "tdarr" => return fetch_tdarr(&client, base_url, &app.api_key).await,
         "maintainerr" => return fetch_maintainerr(&client, base_url, &app.api_key).await,
         "frigate" => return fetch_frigate(&client, base_url, &app.api_key).await,
+        #[cfg(feature = "integrations-extra")]
         "fritz" => {
             let fritz_client = crate::fritz::build_fritz_client(accept_invalid_certs);
             return crate::fritz::fetch_fritz(&fritz_client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "portainer" => {
             return crate::homelab::fetch_portainer(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "opnsense" => {
             return crate::homelab::fetch_opnsense(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "pfsense" => {
             return crate::homelab::fetch_pfsense(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "truenas" => {
             return crate::homelab::fetch_truenas(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "unifi" => {
             return crate::homelab::fetch_unifi(&clients.homelab, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "grafana" => {
             return crate::homelab::fetch_grafana(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "netdata" => {
             return crate::homelab::fetch_netdata(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "glances" => {
             return crate::homelab::fetch_glances(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "beszel" => {
             return crate::homelab::fetch_beszel(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "paperless" => {
             return crate::homelab::fetch_paperless(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "mealie" => {
             return crate::homelab::fetch_mealie(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "nextcloud" => {
             return crate::homelab::fetch_nextcloud(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "vaultwarden" => {
             return crate::homelab::fetch_vaultwarden(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "deluge" => {
             return crate::homelab::fetch_deluge(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "navidrome" => {
             return crate::homelab::fetch_navidrome(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "komga" => {
             return crate::homelab::fetch_komga(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "photoprism" => {
             return crate::homelab::fetch_photoprism(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "proxmox" => {
             return crate::homelab::fetch_proxmox(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "tailscale" => {
             return crate::homelab::fetch_tailscale(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "netbird" => {
             return crate::homelab::fetch_netbird(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "ollama" => {
             return crate::homelab::fetch_ollama(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "open_webui" => {
             return crate::homelab::fetch_open_webui(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "synology" => return crate::homelab::fetch_synology(&client, base_url, &app.api_key).await,
+        #[cfg(feature = "integrations-extra")]
         "unraid" => return crate::homelab::fetch_unraid(&client, base_url, &app.api_key).await,
+        #[cfg(feature = "integrations-extra")]
         "dockge" => return crate::homelab::fetch_dockge(&client, base_url, &app.api_key).await,
+        #[cfg(feature = "integrations-extra")]
         "nginx_proxy_manager" => {
             return crate::homelab::fetch_nginx_proxy_manager(&client, base_url, &app.api_key)
                 .await;
         }
+        #[cfg(feature = "integrations-extra")]
         "traefik" => return crate::homelab::fetch_traefik(&client, base_url, &app.api_key).await,
+        #[cfg(feature = "integrations-extra")]
         "authentik" => {
             return crate::homelab::fetch_authentik(&client, base_url, &app.api_key).await
         }
+        #[cfg(feature = "integrations-extra")]
         "authelia" => return crate::homelab::fetch_authelia(&client, base_url, &app.api_key).await,
+        #[cfg(feature = "integrations-extra")]
         "crowdsec" => return crate::homelab::fetch_crowdsec(&client, base_url, &app.api_key).await,
+        #[cfg(feature = "integrations-extra")]
         "node_red" => return crate::homelab::fetch_node_red(&client, base_url, &app.api_key).await,
+        #[cfg(feature = "integrations-extra")]
         "zigbee2mqtt" => {
             return crate::homelab::fetch_zigbee2mqtt(&client, base_url, &app.api_key).await
         }
+        #[cfg(feature = "integrations-extra")]
         "homeassistant" => {
             return crate::homelab::fetch_homeassistant(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "emby" => return crate::homelab::fetch_emby(&client, base_url, &app.api_key).await,
+        #[cfg(feature = "integrations-extra")]
         "scrypted" => return crate::homelab::fetch_scrypted(&client, base_url, &app.api_key).await,
+        #[cfg(feature = "integrations-extra")]
         "mylar" => return crate::homelab::fetch_mylar(&client, base_url, &app.api_key).await,
+        #[cfg(feature = "integrations-extra")]
         "kapowarr" => return crate::homelab::fetch_kapowarr(&client, base_url, &app.api_key).await,
+        #[cfg(feature = "integrations-extra")]
         "huntarr" => return crate::homelab::fetch_huntarr(&client, base_url, &app.api_key).await,
+        #[cfg(feature = "integrations-extra")]
         "proxmox_backup" => {
             return crate::homelab::fetch_proxmox_backup(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "technitium" => {
             return crate::homelab::fetch_technitium(&client, base_url, &app.api_key).await
         }
+        #[cfg(feature = "integrations-extra")]
         "blocky" => return crate::homelab::fetch_blocky(&client, base_url, &app.api_key).await,
+        #[cfg(feature = "integrations-extra")]
         "openwrt" => return crate::homelab::fetch_openwrt(&client, base_url, &app.api_key).await,
+        #[cfg(feature = "integrations-extra")]
         "plex" => {
             return crate::integrations_longtail::fetch_plex_card(&client, base_url, &app.api_key)
                 .await;
         }
+        #[cfg(feature = "integrations-extra")]
         "jellyfin" => {
             return crate::integrations_longtail::fetch_jellyfin_card(
                 &client,
@@ -776,16 +833,20 @@ pub async fn fetch_integration_data_uncached(
             )
             .await;
         }
+        #[cfg(feature = "integrations-extra")]
         "custom_api" => {
             return crate::custom_api::fetch_custom_api(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "watchtower" => {
             return crate::integrations_longtail::fetch_watchtower(&client, base_url, &app.api_key)
                 .await;
         }
+        #[cfg(feature = "integrations-extra")]
         "ombi" => {
             return crate::integrations_longtail::fetch_ombi(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "filebrowser" => {
             return crate::integrations_longtail::fetch_filebrowser(
                 &client,
@@ -794,14 +855,17 @@ pub async fn fetch_integration_data_uncached(
             )
             .await;
         }
+        #[cfg(feature = "integrations-extra")]
         "autobrr" => {
             return crate::integrations_longtail::fetch_autobrr(&client, base_url, &app.api_key)
                 .await;
         }
+        #[cfg(feature = "integrations-extra")]
         "gotify" => {
             return crate::integrations_longtail::fetch_gotify(&client, base_url, &app.api_key)
                 .await;
         }
+        #[cfg(feature = "integrations-extra")]
         "changedetection" => {
             return crate::integrations_longtail::fetch_changedetection(
                 &client,
@@ -810,10 +874,12 @@ pub async fn fetch_integration_data_uncached(
             )
             .await;
         }
+        #[cfg(feature = "integrations-extra")]
         "prometheus" => {
             return crate::integrations_longtail::fetch_prometheus(&client, base_url, &app.api_key)
                 .await;
         }
+        #[cfg(feature = "integrations-extra")]
         "openmediavault" => {
             return crate::integrations_longtail::fetch_openmediavault(
                 &client,
@@ -822,21 +888,26 @@ pub async fn fetch_integration_data_uncached(
             )
             .await;
         }
+        #[cfg(feature = "integrations-extra")]
         "freshrss" => {
             return crate::integrations_longtail::fetch_freshrss(&client, base_url, &app.api_key)
                 .await;
         }
+        #[cfg(feature = "integrations-extra")]
         "ntfy" => {
             return crate::integrations_longtail::fetch_ntfy(&client, base_url, &app.api_key).await;
         }
+        #[cfg(feature = "integrations-extra")]
         "coolify" => {
             return crate::integrations_longtail::fetch_coolify(&client, base_url, &app.api_key)
                 .await;
         }
+        #[cfg(feature = "integrations-extra")]
         "aria2" => {
             return crate::integrations_longtail::fetch_aria2(&client, base_url, &app.api_key)
                 .await;
         }
+        #[cfg(feature = "integrations-extra")]
         "kubernetes" => {
             return crate::integrations_longtail::fetch_kubernetes_summary(
                 &client,
@@ -845,6 +916,7 @@ pub async fn fetch_integration_data_uncached(
             )
             .await;
         }
+        #[cfg(feature = "integrations-extra")]
         "speedtest_tracker" => {
             let json = crate::homelab::get_json(
                 &client,
@@ -859,10 +931,12 @@ pub async fn fetch_integration_data_uncached(
                 "download": json.get("data").and_then(|d| d.get("download")).map(|v| v.to_string()).unwrap_or_else(|| "—".into()),
             }));
         }
+        #[cfg(feature = "integrations-extra")]
         "gitea" | "forgejo" => {
             return crate::integrations_longtail::fetch_gitea_full(&client, base_url, &app.api_key)
                 .await;
         }
+        #[cfg(feature = "integrations-extra")]
         "gitlab" => {
             return crate::integrations_longtail::fetch_gitlab_full(
                 &client,
@@ -871,6 +945,7 @@ pub async fn fetch_integration_data_uncached(
             )
             .await;
         }
+        #[cfg(feature = "integrations-extra")]
         "jenkins" => {
             return crate::integrations_longtail::fetch_jenkins_full(
                 &client,
@@ -879,15 +954,18 @@ pub async fn fetch_integration_data_uncached(
             )
             .await;
         }
+        #[cfg(feature = "integrations-extra")]
         "minio" => {
             return crate::integrations_longtail::fetch_minio_full(&client, base_url, &app.api_key)
                 .await;
         }
+        #[cfg(feature = "integrations-extra")]
         "github_release" => {
             let (repo, current) = parse_release_tracker_key(&app.api_key)?;
             return crate::integrations_longtail::fetch_github_release(&client, &repo, &current)
                 .await;
         }
+        #[cfg(feature = "integrations-extra")]
         "dockerhub_release" => {
             let (image, current) = parse_release_tracker_key(&app.api_key)?;
             return crate::integrations_longtail::fetch_dockerhub_release(
@@ -895,6 +973,7 @@ pub async fn fetch_integration_data_uncached(
             )
             .await;
         }
+        #[cfg(feature = "integrations-extra")]
         t if crate::integrations_longtail::is_longtail_type(t) => {
             return crate::integrations_longtail::fetch_longtail(
                 &client,
@@ -904,10 +983,12 @@ pub async fn fetch_integration_data_uncached(
             )
             .await;
         }
+        #[cfg(feature = "integrations-extra")]
         t if crate::homelab::is_health_only(t) => {
             return crate::homelab::fetch_health_integration(&client, t, base_url, &app.api_key)
                 .await;
         }
+        #[cfg(feature = "rss")]
         "rss" => {
             let feed_url = sanitize_rss_feed_url(&app.api_key)?;
             let resp = get_rss_url_allowed(&client, &feed_url).await?;
@@ -932,7 +1013,8 @@ pub async fn fetch_integration_data_uncached(
     None
 }
 
-fn parse_release_tracker_key(raw: &str) -> Option<(String, String)> {
+#[cfg(feature = "integrations-extra")]
+pub(crate) fn parse_release_tracker_key(raw: &str) -> Option<(String, String)> {
     let parts: Vec<&str> = raw.splitn(2, '|').collect();
     if parts.len() == 2 && !parts[0].trim().is_empty() {
         Some((parts[0].trim().to_string(), parts[1].trim().to_string()))
@@ -2175,6 +2257,7 @@ pub async fn execute_integration_action(
 mod tests {
     use super::*;
 
+    #[cfg(feature = "rss")]
     const SAMPLE_RSS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0">
   <channel>
@@ -2202,6 +2285,7 @@ mod tests {
   </channel>
 </rss>"#;
 
+    #[cfg(feature = "rss")]
     #[test]
     fn build_rss_entries_sorts_and_limits() {
         let feed = feed_rs::parser::parse(SAMPLE_RSS.as_bytes()).expect("parse rss");
@@ -2212,6 +2296,7 @@ mod tests {
         assert_eq!(entries[2]["title"], "Newer Story");
     }
 
+    #[cfg(feature = "rss")]
     #[test]
     fn build_rss_entries_strips_malicious_links() {
         let feed = feed_rs::parser::parse(SAMPLE_RSS.as_bytes()).expect("parse rss");
@@ -2223,6 +2308,7 @@ mod tests {
         assert_eq!(newer["link"], "");
     }
 
+    #[cfg(feature = "rss")]
     #[test]
     fn build_rss_entries_parses_minimal_feed() {
         let feed = feed_rs::parser::parse(SAMPLE_RSS.as_bytes()).expect("parse rss");

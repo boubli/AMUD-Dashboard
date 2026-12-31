@@ -1,3 +1,5 @@
+mod import;
+
 use amud_store_core::{
     catalog_dir, driver_for, dry_run_plan, load_catalog, validate_inputs, InputValues,
 };
@@ -17,9 +19,13 @@ fn run() -> Result<(), String> {
         print_help();
         return Ok(());
     }
+    if args[0] == "import" {
+        args.remove(0);
+        return import::run(&args);
+    }
     if args[0] != "store" {
         return Err(
-            "usage: amud-cli store <list|verify|preflight|show|dry-run|install|status|upgrade|remove>"
+            "usage: amud-cli store <list|verify|preflight|show|dry-run|install|status|upgrade|remove>\n       amud-cli import homepage|homarr ..."
                 .into(),
         );
     }
@@ -151,7 +157,9 @@ amud-cli store show <id>
 amud-cli store dry-run <id> --driver docker [--set key=value]
 amud-cli store install <id> --driver docker [--default|--advanced]
 amud-cli store status|upgrade|remove <id> --driver docker
-amud-cli store remove <id> --driver docker --delete-volumes"
+amud-cli store remove <id> --driver docker --delete-volumes
+amud-cli import homepage --services <file> [--widgets <file>] [--db <amud.db>]
+amud-cli import homarr --file <export.json> [--db <amud.db>]"
     );
 }
 

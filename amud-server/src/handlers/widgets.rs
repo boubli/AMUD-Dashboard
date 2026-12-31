@@ -113,6 +113,8 @@ pub(crate) async fn render_dashboard_widgets(
                 links
             }
             "calendar_ics" => {
+                #[cfg(feature = "integrations-extra")]
+                {
                 let events = if w.content.trim().starts_with("http://")
                     || w.content.trim().starts_with("https://")
                 {
@@ -123,14 +125,27 @@ pub(crate) async fn render_dashboard_widgets(
                     crate::calendar::parse_ics_preview(&w.content)
                 };
                 render_calendar_list(&events)
+                }
+                #[cfg(not(feature = "integrations-extra"))]
+                {
+                    let _ = client;
+                    r#"<p class="widget-note">Calendar widgets need the integrations-extra build.</p>"#.to_string()
+                }
             }
             "arr_calendar" => {
+                #[cfg(feature = "integrations-extra")]
+                {
                 let events = crate::calendar::fetch_arr_calendar_lines(client, &w.content).await;
                 render_calendar_list(&events)
+                }
+                #[cfg(not(feature = "integrations-extra"))]
+                {
+                    r#"<p class="widget-note">Calendar widgets need the integrations-extra build.</p>"#.to_string()
+                }
             }
             "datetime" => format!(
                 r#"<p class="widget-datetime">{}</p>"#,
-                escape_html(&crate::calendar::format_datetime_widget())
+                escape_html(&chrono::Utc::now().format("%A, %d %B %Y — %H:%M UTC").to_string())
             ),
             "resources" => r#"<p class="widget-resources" data-resources-widget>Host metrics load via WebSocket.</p>"#.to_string(),
             _ => format!(r#"<p class="widget-note">{}</p>"#, escape_html(&w.content)),
@@ -146,6 +161,7 @@ pub(crate) async fn render_dashboard_widgets(
     html
 }
 
+#[cfg(feature = "integrations-extra")]
 fn render_calendar_list(events: &[serde_json::Value]) -> String {
     let mut html = String::from(r#"<ul class="widget-calendar">"#);
     for ev in events {

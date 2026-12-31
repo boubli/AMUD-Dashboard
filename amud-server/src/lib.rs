@@ -4,14 +4,20 @@ pub mod apps;
 pub mod audit;
 pub mod auth;
 pub mod boards;
+#[cfg(feature = "integrations-extra")]
 pub mod calendar;
+#[cfg(feature = "integrations-extra")]
 pub mod custom_api;
 pub mod db;
 pub mod feed_icons;
+#[cfg(feature = "integrations-extra")]
 pub mod fritz;
 pub mod handlers;
+#[cfg(feature = "importers")]
 pub mod homarr_import;
+#[cfg(feature = "integrations-extra")]
 pub mod homelab;
+#[cfg(feature = "importers")]
 pub mod homepage_import;
 pub mod http_client;
 mod i18n;
@@ -19,16 +25,70 @@ pub mod integration_cache;
 pub mod integration_coordinator;
 pub mod integration_registry;
 pub mod integrations;
+#[cfg(feature = "integrations-extra")]
 pub mod integrations_longtail;
+#[cfg(feature = "auth-ldap")]
 pub mod ldap_auth;
+#[cfg(not(feature = "auth-ldap"))]
+pub mod ldap_auth {
+    pub struct LdapSettings {
+        pub enabled: bool,
+    }
+    pub fn ldap_settings_from_map(
+        _settings: &std::collections::HashMap<String, String>,
+    ) -> LdapSettings {
+        LdapSettings { enabled: false }
+    }
+    pub(crate) fn session_username(login: &str) -> String {
+        format!(
+            "{}{}",
+            crate::auth::LDAP_USER_PREFIX,
+            login.trim().to_lowercase()
+        )
+    }
+    pub async fn ldap_authenticate(
+        _settings: &LdapSettings,
+        _username: &str,
+        _password: &str,
+    ) -> Result<(), String> {
+        Err("LDAP support is not included in this build".into())
+    }
+}
 pub mod logos;
+#[cfg(feature = "media")]
 pub mod media;
+#[cfg(not(feature = "media"))]
+pub mod media {
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn default_media_streams() -> HashMap<String, crate::models::MediaStream> {
+        HashMap::new()
+    }
+    pub(crate) fn app_media_credentials(_app: &crate::models::App) -> Option<(String, String)> {
+        None
+    }
+    pub(crate) fn start_media_poller(_state: Arc<crate::models::AppState>) {}
+}
 pub mod models;
+#[cfg(feature = "rss")]
 pub mod rss_discover;
 pub mod secrets;
 pub mod security;
 pub mod settings;
+#[cfg(feature = "smart-home")]
 pub mod smart_home;
+#[cfg(not(feature = "smart-home"))]
+pub mod smart_home {
+    use std::sync::Arc;
+    #[derive(Clone, serde::Serialize, Default)]
+    pub struct SmartHomeTelemetry {
+        pub lights_on: usize,
+        pub switches_on: usize,
+        pub avg_temp: Option<f64>,
+    }
+    pub async fn start_ha_polling(_state: Arc<crate::models::AppState>) {}
+}
 pub mod store;
 pub mod telemetry_broadcast;
 pub mod templates;

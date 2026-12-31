@@ -923,6 +923,7 @@ pub(crate) fn record_audit_blocking(
     record_audit(db, actor, action, target, details, headers);
 }
 
+#[cfg(feature = "media")]
 pub(crate) fn load_settings_snapshot(db: &Arc<Mutex<Connection>>) -> HashMap<String, String> {
     let mut settings = HashMap::new();
     let db = db.lock().unwrap();

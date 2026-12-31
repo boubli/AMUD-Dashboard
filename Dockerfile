@@ -30,7 +30,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
       *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
     for attempt in 1 2 3; do \
-      cargo build --release --locked --target "${RUST_TARGET}" && exit 0; \
+      cargo build --release --locked --target "${RUST_TARGET}" -p amud-server --features rss,integrations-extra,media,smart-home,auth-ldap,auth-oidc,importers && cargo build --release --locked --target "${RUST_TARGET}" -p amud-agent --features store && cargo build --release --locked --target "${RUST_TARGET}" -p amud-cli && exit 0; \
       echo "cargo build attempt ${attempt} failed, retrying..."; \
       sleep $((attempt * 15)); \
     done; \

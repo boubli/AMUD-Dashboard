@@ -46,11 +46,12 @@ pub async fn login_page(
         },
     );
     let theme_config = build_theme_scheduler_json(&settings, &branding.theme_mode);
-    let oidc_enabled = settings
-        .get("oidc_enabled")
-        .map(|s| s.as_str())
-        .unwrap_or("0")
-        == "1";
+    let oidc_enabled = cfg!(feature = "auth-oidc")
+        && settings
+            .get("oidc_enabled")
+            .map(|s| s.as_str())
+            .unwrap_or("0")
+            == "1";
     let oidc_block = if oidc_enabled {
         r#"<a href="/auth/oidc/login" class="btn btn-secondary" style="width:100%; text-align:center; text-decoration:none; display:block; padding:0.75rem;">Sign in with SSO</a>"#.to_string()
     } else {

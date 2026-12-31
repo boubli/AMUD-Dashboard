@@ -1,4 +1,5 @@
 use super::imports::*;
+#[cfg(feature = "rss")]
 use crate::rss_discover::discover_rss_feed;
 use crate::security::{
     build_rss_outbound_client, favicon_fetch_url_for_host, get_rss_url_allowed,
@@ -32,6 +33,16 @@ pub async fn rss_discover_handler(
         );
     }
 
+    #[cfg(not(feature = "rss"))]
+    {
+        let _ = site_url;
+        api_json(
+            StatusCode::NOT_IMPLEMENTED,
+            serde_json::json!({ "error": "RSS support is not included in this build" }),
+        )
+    }
+
+    #[cfg(feature = "rss")]
     match discover_rss_feed(&site_url).await {
         Some(result) => api_json(StatusCode::OK, result),
         None => api_json(

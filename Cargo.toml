@@ -2,6 +2,7 @@
 members = [
     "amud-agent",
     "amud-cli",
+    "amud-import",
     "amud-protocol",
     "amud-server",
     "amud-store-core",

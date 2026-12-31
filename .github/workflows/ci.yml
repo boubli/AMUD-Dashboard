@@ -29,8 +29,20 @@ jobs:
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: cargo clippy full
+        run: cargo clippy -p amud-server --all-targets --features full -- -D warnings && cargo clippy -p amud-agent --all-targets --features store -- -D warnings
+
+      - name: each server feature builds
+        run: |
+          for feature in rss integrations-extra media smart-home auth-ldap auth-oidc self-update importers; do
+            cargo clippy -p amud-server --features "$feature" -- -D warnings
+          done
+
       - name: cargo test
         run: cargo test --workspace --lib
+
+      - name: cargo test full
+        run: cargo test -p amud-server --lib --features full && cargo test -p amud-agent --bins --features store && cargo test -p amud-import --features parsers
 
       - name: cargo test agent
         run: cargo test -p amud-agent --bins

@@ -3,7 +3,9 @@ use crate::audit::audit_health_check;
 use reqwest;
 use serde::Serialize;
 use serde_json::json;
+#[cfg(feature = "self-update")]
 use sha2::{Digest, Sha256};
+#[cfg(feature = "self-update")]
 use std::io::Write;
 
 #[derive(Serialize)]
@@ -25,7 +27,9 @@ struct VersionResponse {
 
 #[derive(Deserialize, Clone)]
 pub(crate) struct GitHubAsset {
+    #[cfg_attr(not(feature = "self-update"), allow(dead_code))]
     pub(crate) name: String,
+    #[cfg_attr(not(feature = "self-update"), allow(dead_code))]
     pub(crate) browser_download_url: String,
 }
 
@@ -45,17 +49,21 @@ pub(crate) struct CachedRelease {
     pub(crate) release_notes: String,
     pub(crate) release_date: String,
     pub(crate) fetched_at: std::time::Instant,
+    #[cfg_attr(not(feature = "self-update"), allow(dead_code))]
     pub(crate) assets: Vec<GitHubAsset>,
 }
 
 pub(crate) static RELEASE_CACHE: std::sync::LazyLock<std::sync::RwLock<Option<CachedRelease>>> =
     std::sync::LazyLock::new(|| std::sync::RwLock::new(None));
 
+#[cfg(feature = "self-update")]
 static UPDATE_IN_PROGRESS: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+#[cfg(feature = "self-update")]
 struct UpdateProgressGuard;
 
+#[cfg(feature = "self-update")]
 impl Drop for UpdateProgressGuard {
     fn drop(&mut self) {
         UPDATE_IN_PROGRESS.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -264,6 +272,7 @@ pub async fn system_version_handler(
     )
 }
 
+#[cfg(feature = "self-update")]
 async fn download_file(
     client: &reqwest::Client,
     url: &str,
@@ -303,6 +312,7 @@ async fn download_file(
     Ok(hex::encode(hash_bytes))
 }
 
+#[cfg_attr(not(feature = "self-update"), allow(dead_code))]
 fn checksum_entry_name(path: &str) -> String {
     path.trim_start_matches('*')
         .rsplit(['/', '\\'])
@@ -311,6 +321,7 @@ fn checksum_entry_name(path: &str) -> String {
         .to_string()
 }
 
+#[cfg_attr(not(any(test, feature = "self-update")), allow(dead_code))]
 fn native_server_asset_name() -> &'static str {
     match std::env::consts::ARCH {
         "aarch64" => "amud-server-arm64",
@@ -318,6 +329,7 @@ fn native_server_asset_name() -> &'static str {
     }
 }
 
+#[cfg_attr(not(feature = "self-update"), allow(dead_code))]
 fn parse_checksums(content: &str) -> std::collections::HashMap<String, String> {
     let mut map = std::collections::HashMap::new();
     for line in content.lines() {
@@ -331,6 +343,7 @@ fn parse_checksums(content: &str) -> std::collections::HashMap<String, String> {
     map
 }
 
+#[cfg(feature = "self-update")]
 async fn perform_update(
     state: &Arc<AppState>,
     headers: &HeaderMap,
@@ -509,93 +522,104 @@ pub async fn system_update_handler(
     State(state): State<Arc<AppState>>,
     Form(form): Form<HashMap<String, String>>,
 ) -> Response {
-    let session = get_session(&headers, &state.sessions);
-    let admin_user = match session {
-        Some(ref s) if s.role == "Admin" => s.username.clone(),
-        _ => return api_json(StatusCode::FORBIDDEN, json!({"error": "Admin required"})),
-    };
-
-    if !validate_csrf(&headers, &state.sessions, Some(&form)) {
-        return csrf_forbidden_response().into_response();
+    #[cfg(not(feature = "self-update"))]
+    {
+        let _ = (&headers, &state, &form);
+        api_json(
+            StatusCode::NOT_IMPLEMENTED,
+            json!({"error": "Self-update is not included in this build"}),
+        )
     }
+    #[cfg(feature = "self-update")]
+    {
+        let session = get_session(&headers, &state.sessions);
+        let admin_user = match session {
+            Some(ref s) if s.role == "Admin" => s.username.clone(),
+            _ => return api_json(StatusCode::FORBIDDEN, json!({"error": "Admin required"})),
+        };
 
-    let proxmox_enabled = state
-        .settings_cache
-        .read()
-        .unwrap()
-        .get("enable_proxmox")
-        .map(|s| s.as_str() == "1")
-        .unwrap_or(false);
-    let deployment_type = if proxmox_enabled {
-        "proxmox"
-    } else if std::path::Path::new("/.dockerenv").exists() {
-        "docker"
-    } else {
-        "native"
-    };
-
-    if deployment_type == "docker" {
-        return api_json(
-            StatusCode::BAD_REQUEST,
-            json!({"error": "Docker deployment cannot be auto-updated"}),
-        );
-    }
-
-    if UPDATE_IN_PROGRESS.swap(true, std::sync::atomic::Ordering::SeqCst) {
-        return api_json(
-            StatusCode::CONFLICT,
-            json!({"error": "Update already in progress"}),
-        );
-    }
-
-    let _guard = UpdateProgressGuard;
-
-    match perform_update(&state, &headers, &admin_user).await {
-        Ok(()) => {
-            // Spawn delayed exit so process restarts
-            tokio::spawn(async move {
-                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-                std::process::exit(0);
-            });
-
-            api_json(
-                StatusCode::OK,
-                json!({
-                    "status": "ok",
-                    "message": "Update applied successfully. Server restarting..."
-                }),
-            )
+        if !validate_csrf(&headers, &state.sessions, Some(&form)) {
+            return csrf_forbidden_response().into_response();
         }
-        Err(err_msg) => {
-            // Audit update failed
-            let headers_clone = headers.clone();
-            let admin_user_clone = admin_user.clone();
-            let err_msg_clone = err_msg.clone();
 
-            let latest_version = {
-                let cache = RELEASE_CACHE.read().unwrap();
-                cache.as_ref().map(|c| c.latest.clone()).unwrap_or_default()
-            };
+        let proxmox_enabled = state
+            .settings_cache
+            .read()
+            .unwrap()
+            .get("enable_proxmox")
+            .map(|s| s.as_str() == "1")
+            .unwrap_or(false);
+        let deployment_type = if proxmox_enabled {
+            "proxmox"
+        } else if std::path::Path::new("/.dockerenv").exists() {
+            "docker"
+        } else {
+            "native"
+        };
 
-            with_db(state.db.clone(), move |db| {
-                record_audit_blocking(
-                    db,
-                    &headers_clone,
-                    &admin_user_clone,
-                    "system_update_failed",
-                    &latest_version,
-                    &err_msg_clone,
-                );
-            })
-            .await;
+        if deployment_type == "docker" {
+            return api_json(
+                StatusCode::BAD_REQUEST,
+                json!({"error": "Docker deployment cannot be auto-updated"}),
+            );
+        }
 
-            api_json(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({
-                    "status": "error",
-                    "message": format!("Update failed: {}", err_msg)
-                }),
-            )
+        if UPDATE_IN_PROGRESS.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return api_json(
+                StatusCode::CONFLICT,
+                json!({"error": "Update already in progress"}),
+            );
+        }
+
+        let _guard = UpdateProgressGuard;
+
+        match perform_update(&state, &headers, &admin_user).await {
+            Ok(()) => {
+                // Spawn delayed exit so process restarts
+                tokio::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                    std::process::exit(0);
+                });
+
+                api_json(
+                    StatusCode::OK,
+                    json!({
+                        "status": "ok",
+                        "message": "Update applied successfully. Server restarting..."
+                    }),
+                )
+            }
+            Err(err_msg) => {
+                // Audit update failed
+                let headers_clone = headers.clone();
+                let admin_user_clone = admin_user.clone();
+                let err_msg_clone = err_msg.clone();
+
+                let latest_version = {
+                    let cache = RELEASE_CACHE.read().unwrap();
+                    cache.as_ref().map(|c| c.latest.clone()).unwrap_or_default()
+                };
+
+                with_db(state.db.clone(), move |db| {
+                    record_audit_blocking(
+                        db,
+                        &headers_clone,
+                        &admin_user_clone,
+                        "system_update_failed",
+                        &latest_version,
+                        &err_msg_clone,
+                    );
+                })
+                .await;
+
+                api_json(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    json!({
+                        "status": "error",
+                        "message": format!("Update failed: {}", err_msg)
+                    }),
+                )
+            }
         }
     }
 }

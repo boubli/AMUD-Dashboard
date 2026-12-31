@@ -9,6 +9,7 @@ path = "src/lib.rs"
 
 [dependencies]
 amud-protocol = { path = "../amud-protocol" }
+amud-import = { path = "../amud-import", default-features = false }
 amud-store-core = { path = "../amud-store-core" }
 chacha20poly1305 = "0.10"
 tokio = { version = "1", features = ["full"] }
@@ -30,11 +31,10 @@ base64 = "0.22"
 getrandom = "0.2"
 rand_core = { version = "0.6", features = ["getrandom"] }
 subtle = "2"
-feed-rs = "2"
-md5 = "0.7"
+feed-rs = { version = "2", optional = true }
+md5 = { version = "0.7", optional = true }
 urlencoding = "2"
-serde_yaml = "0.9"
-ldap3 = { version = "0.12", default-features = false, features = ["tls-rustls-ring"] }
+ldap3 = { version = "0.12", default-features = false, features = ["tls-rustls-ring"], optional = true }
 mimalloc = { version = "0.1", default-features = false, optional = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "tls12", "std"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
@@ -45,4 +45,13 @@ qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 [features]
 default = ["mimalloc"]
 mimalloc = ["dep:mimalloc"]
+rss = ["dep:feed-rs"]
+integrations-extra = ["dep:md5"]
+media = []
+smart-home = []
+auth-ldap = ["dep:ldap3"]
+auth-oidc = []
+self-update = []
+importers = ["amud-import/parsers"]
+full = ["rss", "integrations-extra", "media", "smart-home", "auth-ldap", "auth-oidc", "self-update", "importers"]
 integration-tests = []

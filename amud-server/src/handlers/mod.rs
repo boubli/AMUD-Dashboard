@@ -14,7 +14,18 @@ mod imports;
 mod integrations_api;
 mod media;
 mod migration;
+#[cfg(feature = "auth-oidc")]
 mod oidc;
+#[cfg(not(feature = "auth-oidc"))]
+mod oidc {
+    pub(crate) fn ensure_oidc_schema(_db: &rusqlite::Connection) {}
+    pub async fn oidc_login_handler() -> axum::response::Redirect {
+        axum::response::Redirect::to("/login")
+    }
+    pub async fn oidc_callback_handler() -> axum::response::Redirect {
+        axum::response::Redirect::to("/login")
+    }
+}
 mod pages;
 mod rss;
 mod share;

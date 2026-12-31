@@ -52,8 +52,18 @@ dependencies = [
 name = "amud-cli"
 version = "1.9.8"
 dependencies = [
+ "amud-import",
  "amud-store-core",
+ "rusqlite",
  "serde_json",
+]
+
+[[package]]
+name = "amud-import"
+version = "1.9.8"
+dependencies = [
+ "serde_json",
+ "serde_yaml",
 ]
 
 [[package]]
@@ -69,6 +79,7 @@ dependencies = [
 name = "amud-server"
 version = "1.9.8"
 dependencies = [
+ "amud-import",
  "amud-protocol",
  "amud-store-core",
  "argon2",
@@ -92,7 +103,6 @@ dependencies = [
  "rustls-pemfile",
  "serde",
  "serde_json",
- "serde_yaml",
  "sha2 0.10.9",
  "subtle",
  "tokio",

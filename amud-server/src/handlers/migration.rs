@@ -1,5 +1,13 @@
 use super::imports::*;
 
+#[cfg(not(feature = "importers"))]
+fn importers_unavailable() -> axum::response::Response {
+    api_json(
+        StatusCode::NOT_IMPLEMENTED,
+        serde_json::json!({ "error": "Homepage and Homarr import moved to amud-cli import in this build" }),
+    )
+}
+
 pub async fn homepage_import_preview_handler(
     headers: HeaderMap,
     State(state): State<Arc<AppState>>,
@@ -11,14 +19,22 @@ pub async fn homepage_import_preview_handler(
     if !validate_csrf(&headers, &state.sessions, Some(&form)) {
         return csrf_forbidden_response();
     }
-    let services = form.get("services_yaml").cloned().unwrap_or_default();
-    let widgets = form.get("widgets_yaml").cloned();
-    match crate::homepage_import::import_preview_json(
-        &services,
-        widgets.as_deref().filter(|s| !s.trim().is_empty()),
-    ) {
-        Ok(preview) => api_json(StatusCode::OK, preview),
-        Err(e) => api_json(StatusCode::BAD_REQUEST, serde_json::json!({ "error": e })),
+    #[cfg(not(feature = "importers"))]
+    {
+        let _ = form;
+        importers_unavailable()
+    }
+    #[cfg(feature = "importers")]
+    {
+        let services = form.get("services_yaml").cloned().unwrap_or_default();
+        let widgets = form.get("widgets_yaml").cloned();
+        match crate::homepage_import::import_preview_json(
+            &services,
+            widgets.as_deref().filter(|s| !s.trim().is_empty()),
+        ) {
+            Ok(preview) => api_json(StatusCode::OK, preview),
+            Err(e) => api_json(StatusCode::BAD_REQUEST, serde_json::json!({ "error": e })),
+        }
     }
 }
 
@@ -33,14 +49,21 @@ pub async fn homepage_import_apply_handler(
     if !validate_csrf(&headers, &state.sessions, Some(&form)) {
         return csrf_forbidden_response();
     }
-    let services = form.get("services_yaml").cloned().unwrap_or_default();
-    let apps = match crate::homepage_import::parse_homepage_services_yaml(&services) {
-        Ok(a) => a,
-        Err(e) => {
-            return api_json(StatusCode::BAD_REQUEST, serde_json::json!({ "error": e }));
-        }
-    };
-    let imported = with_db(state.db.clone(), move |db| {
+    #[cfg(not(feature = "importers"))]
+    {
+        let _ = (&headers, &state, &form);
+        importers_unavailable()
+    }
+    #[cfg(feature = "importers")]
+    {
+        let services = form.get("services_yaml").cloned().unwrap_or_default();
+        let apps = match crate::homepage_import::parse_homepage_services_yaml(&services) {
+            Ok(a) => a,
+            Err(e) => {
+                return api_json(StatusCode::BAD_REQUEST, serde_json::json!({ "error": e }));
+            }
+        };
+        let imported = with_db(state.db.clone(), move |db| {
         let mut count = 0usize;
         for app in apps {
             let exists: i64 = db
@@ -73,18 +96,19 @@ pub async fn homepage_import_apply_handler(
         count
     })
     .await;
-    {
-        let db = state.db.lock().unwrap();
-        record_audit_blocking(
-            &db,
-            &headers,
-            "Admin",
-            "import",
-            "homepage",
-            &format!("Imported {imported} apps from Homepage YAML"),
-        );
+        {
+            let db = state.db.lock().unwrap();
+            record_audit_blocking(
+                &db,
+                &headers,
+                "Admin",
+                "import",
+                "homepage",
+                &format!("Imported {imported} apps from Homepage YAML"),
+            );
+        }
+        Redirect::to("/admin/settings?tab=integrations&imported=homepage").into_response()
     }
-    Redirect::to("/admin/settings?tab=integrations&imported=homepage").into_response()
 }
 
 pub async fn homarr_import_apply_handler(
@@ -98,14 +122,21 @@ pub async fn homarr_import_apply_handler(
     if !validate_csrf(&headers, &state.sessions, Some(&form)) {
         return csrf_forbidden_response();
     }
-    let payload = form.get("homarr_json").cloned().unwrap_or_default();
-    let apps = match crate::homarr_import::parse_homarr_export(&payload) {
-        Ok(a) => a,
-        Err(e) => {
-            return api_json(StatusCode::BAD_REQUEST, serde_json::json!({ "error": e }));
-        }
-    };
-    let imported = with_db(state.db.clone(), move |db| {
+    #[cfg(not(feature = "importers"))]
+    {
+        let _ = (&headers, &state, &form);
+        importers_unavailable()
+    }
+    #[cfg(feature = "importers")]
+    {
+        let payload = form.get("homarr_json").cloned().unwrap_or_default();
+        let apps = match crate::homarr_import::parse_homarr_export(&payload) {
+            Ok(a) => a,
+            Err(e) => {
+                return api_json(StatusCode::BAD_REQUEST, serde_json::json!({ "error": e }));
+            }
+        };
+        let imported = with_db(state.db.clone(), move |db| {
         let mut count = 0usize;
         for app in apps {
             let exists: i64 = db
@@ -137,18 +168,19 @@ pub async fn homarr_import_apply_handler(
         count
     })
     .await;
-    {
-        let db = state.db.lock().unwrap();
-        record_audit_blocking(
-            &db,
-            &headers,
-            "Admin",
-            "import",
-            "homarr",
-            &format!("Imported {imported} apps from Homarr export"),
-        );
+        {
+            let db = state.db.lock().unwrap();
+            record_audit_blocking(
+                &db,
+                &headers,
+                "Admin",
+                "import",
+                "homarr",
+                &format!("Imported {imported} apps from Homarr export"),
+            );
+        }
+        Redirect::to("/admin/settings?tab=integrations&imported=homarr").into_response()
     }
-    Redirect::to("/admin/settings?tab=integrations&imported=homarr").into_response()
 }
 
 pub async fn integration_manifest_handler(

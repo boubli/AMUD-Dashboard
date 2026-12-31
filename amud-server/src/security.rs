@@ -169,6 +169,7 @@ pub(crate) async fn get_rss_url_allowed(client: &Client, url: &str) -> Option<re
 }
 
 /// Only absolute http(s) links are safe for dashboard href binding.
+#[cfg(feature = "rss")]
 pub(crate) fn sanitize_feed_link(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -470,6 +471,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "rss")]
     #[test]
     fn sanitize_feed_link_strips_dangerous_schemes() {
         assert_eq!(sanitize_feed_link("javascript:alert(1)"), "");

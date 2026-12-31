@@ -1,0 +1,13 @@
+[package]
+name = "amud-import"
+version = "1.9.8"
+edition = "2021"
+description = "Homepage and Homarr import parsers for AMUD"
+
+[dependencies]
+serde_json = "1"
+serde_yaml = { version = "0.9", optional = true }
+
+[features]
+default = []
+parsers = ["dep:serde_yaml"]

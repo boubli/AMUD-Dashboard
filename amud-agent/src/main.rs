@@ -6,8 +6,12 @@ mod http_clients;
 
 use amud_protocol::{
     agent_auth_proof, AgentHelloMessage, AgentHelloPayload, AuthProofMessage, ChallengeMessage,
-    ConfigRequest, DiskMountTelemetry, LxcContainer, NetworkTelemetry, StoreJobLogMessage,
-    StoreJobLogPayload, StoreJobRequest, StoreJobResultMessage, StoreJobResultPayload,
+    ConfigRequest, DiskMountTelemetry, LxcContainer, NetworkTelemetry,
+};
+#[cfg(feature = "store")]
+use amud_protocol::{
+    StoreJobLogMessage, StoreJobLogPayload, StoreJobRequest, StoreJobResultMessage,
+    StoreJobResultPayload,
 };
 use serde::Serialize;
 use std::io::{Read, Write};
@@ -287,6 +291,7 @@ fn agent_capabilities() -> Vec<String> {
     #[cfg(unix)]
     if docker_enabled() {
         caps.push("docker".to_string());
+        #[cfg(feature = "store")]
         if store_ready() {
             caps.push("store".to_string());
         }
@@ -1260,14 +1265,14 @@ fn docker_enabled() -> bool {
 
 /// How long a Store preflight result is reused. Capabilities are sent with
 /// every telemetry frame, and the check spawns `docker compose version`.
-#[cfg(unix)]
+#[cfg(all(unix, feature = "store"))]
 const STORE_PREFLIGHT_TTL: Duration = Duration::from_secs(300);
 
 /// Whether this node can run Store jobs: Docker is enabled, the Compose plugin
 /// answers, and a valid catalog is on disk. The reason is logged when it changes
 /// so a missing prerequisite is visible in the agent log rather than as a
 /// failed install.
-#[cfg(unix)]
+#[cfg(all(unix, feature = "store"))]
 fn store_ready() -> bool {
     static CACHE: OnceLock<Mutex<Option<(Instant, bool)>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(None));
@@ -2291,11 +2296,16 @@ fn execute_command_from_server(line: &str, response_stream: &Arc<Mutex<AgentIpcS
                 });
                 write_ipc_json(response_stream, &response);
             } else if action == "store_job" {
+                #[cfg(feature = "store")]
                 match serde_json::from_value::<StoreJobRequest>(val.clone()) {
                     Ok(job) => enqueue_store_job(job, Arc::clone(response_stream)),
                     Err(err) => {
                         eprintln!("Invalid store_job payload: {err}");
                     }
+                }
+                #[cfg(not(feature = "store"))]
+                {
+                    eprintln!("Store job ignored: this agent was built without the store feature");
                 }
             } else {
                 #[derive(serde::Deserialize)]
@@ -2334,6 +2344,7 @@ fn execute_command_from_server(line: &str, response_stream: &Arc<Mutex<AgentIpcS
 
 /// One worker runs Store jobs in order. A second compose operation on the same
 /// host while the first is still pulling is how installs used to overlap.
+#[cfg(feature = "store")]
 fn store_job_queue(
 ) -> &'static std::sync::mpsc::SyncSender<(StoreJobRequest, Arc<Mutex<AgentIpcStream>>)> {
     static QUEUE: OnceLock<
@@ -2351,6 +2362,7 @@ fn store_job_queue(
     })
 }
 
+#[cfg(feature = "store")]
 fn enqueue_store_job(job: StoreJobRequest, stream: Arc<Mutex<AgentIpcStream>>) {
     let job_id = job.id.clone();
     match store_job_queue().try_send((job, Arc::clone(&stream))) {
@@ -2371,6 +2383,7 @@ fn enqueue_store_job(job: StoreJobRequest, stream: Arc<Mutex<AgentIpcStream>>) {
     }
 }
 
+#[cfg(feature = "store")]
 fn run_store_job(job: StoreJobRequest, response_stream: Arc<Mutex<AgentIpcStream>>) {
     let log_stream = Arc::clone(&response_stream);
     let job_id = job.id.clone();
@@ -2421,7 +2434,7 @@ fn run_store_job(job: StoreJobRequest, response_stream: Arc<Mutex<AgentIpcStream
     write_ipc_json(&response_stream, &msg);
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, feature = "store"))]
 fn execute_store_job(
     job: &StoreJobRequest,
     send_log: &dyn Fn(&str),

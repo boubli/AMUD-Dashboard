@@ -30,6 +30,9 @@ All notable changes to AMUD Dashboard are documented here and on the docs site.
 - Store work directory defaults to `/var/lib/amud/store`
 - Upgrade the dashboard before the agents. Set `AMUD_AGENT_LEGACY_AUTH=0` after every agent is current. `AMUD_AGENT_ALLOW_LEGACY_SERVER=1` lets a new agent talk to an old dashboard during the upgrade
 - Node tags are limited to 64 characters of letters, digits, `.`, `_`, `-`, and single spaces
+- The default `amud-server` and `amud-agent` builds are lean. RSS, extra integrations, media, smart home, LDAP, OIDC, importers, and self-update are optional Cargo features. Release binaries use `--features full` and the agent `store` feature. The Docker image enables the same server features except self-update. Build the agent without `store` for a telemetry-only node
+- Homepage and Homarr import parsers live in `amud-cli import`. The settings page keeps the import buttons only when the server is built with `importers`
+- `scripts/pack-assets.sh` writes `amud-logos.tar.gz` and `amud-themes.tar.gz`. The shipped UI still includes the full logo and theme set
 - Store passwords stay out of the Compose file, remove keeps volumes unless you ask to delete them, and the lockfile is written only after a job succeeds
 - Secret fields are not stored when encryption fails
 
