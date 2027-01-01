@@ -4,9 +4,7 @@
 //! images, ports, volumes, and rendered Compose file, then the agent pins each
 //! image tag to a digest at install time.
 
-use crate::manifest::{
-    DockerSpec, Healthcheck, InputSpec, IntegrationHook, Manifest, SourcePin,
-};
+use crate::manifest::{DockerSpec, Healthcheck, InputSpec, IntegrationHook, Manifest, SourcePin};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -323,9 +321,7 @@ fn dollar_vars(line: &str) -> Vec<String> {
                 }
             } else {
                 let start = j;
-                while j < bytes.len()
-                    && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_')
-                {
+                while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_') {
                     j += 1;
                 }
                 if j > start {
@@ -399,7 +395,13 @@ pub fn rewrite_compose(recipe: &CommunityRecipe) -> String {
     let mut out = strip_casaos_metadata(&recipe.compose);
     let mut replacements: Vec<(String, String)> = Vec::new();
     for port in &recipe.ports {
-        let id = format!("port_{}", port.published.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>());
+        let id = format!(
+            "port_{}",
+            port.published
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .collect::<String>()
+        );
         replacements.push((
             format!("published: \"{}\"", port.published),
             format!("published: \"{{{{{id}}}}}\""),
@@ -462,13 +464,25 @@ pub fn rewrite_compose(recipe: &CommunityRecipe) -> String {
             format!("\"${{{}}}\"", env.name),
             format!("\"{{{{{}}}}}\"", env.id),
         ));
-        replacements.push((format!("'${{{}}}'", env.name), format!("\"{{{{{}}}}}\"", env.id)));
-        replacements.push((format!("\"${}\"", env.name), format!("\"{{{{{}}}}}\"", env.id)));
-        replacements.push((format!("'${}'", env.name), format!("\"{{{{{}}}}}\"", env.id)));
-        replacements.push((format!("${{{}}}", env.name), format!("\"{{{{{}}}}}\"", env.id)));
+        replacements.push((
+            format!("'${{{}}}'", env.name),
+            format!("\"{{{{{}}}}}\"", env.id),
+        ));
+        replacements.push((
+            format!("\"${}\"", env.name),
+            format!("\"{{{{{}}}}}\"", env.id),
+        ));
+        replacements.push((
+            format!("'${}'", env.name),
+            format!("\"{{{{{}}}}}\"", env.id),
+        ));
+        replacements.push((
+            format!("${{{}}}", env.name),
+            format!("\"{{{{{}}}}}\"", env.id),
+        ));
         replacements.push((format!("${}", env.name), format!("\"{{{{{}}}}}\"", env.id)));
     }
-    replacements.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+    replacements.sort_by_key(|b| std::cmp::Reverse(b.0.len()));
     for (from, to) in replacements {
         out = out.replace(&from, &to);
     }
@@ -480,7 +494,13 @@ pub fn recipe_to_manifest(recipe: &CommunityRecipe) -> Result<Manifest, String> 
     let template = rewrite_compose(recipe);
     let mut inputs = Vec::new();
     for port in &recipe.ports {
-        let id = format!("port_{}", port.published.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>());
+        let id = format!(
+            "port_{}",
+            port.published
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .collect::<String>()
+        );
         push_input(
             &mut inputs,
             &id,
@@ -528,14 +548,7 @@ pub fn recipe_to_manifest(recipe: &CommunityRecipe) -> Result<Manifest, String> 
     );
     push_input(&mut inputs, "memory", "Memory MB", "string", "1024", false);
     push_input(&mut inputs, "disk", "Disk GB", "string", "8", false);
-    push_input(
-        &mut inputs,
-        "template",
-        "LXC template",
-        "string",
-        "",
-        false,
-    );
+    push_input(&mut inputs, "template", "LXC template", "string", "", false);
     for id in ["vmid", "hostname", "memory", "disk", "template"] {
         if let Some(spec) = inputs.iter_mut().find(|item| item.id == id) {
             spec.advanced = true;
@@ -650,7 +663,9 @@ x-casaos:
 
     #[test]
     fn rejects_privileged_or_build_recipes() {
-        assert!(parse_casaos_compose("bad", "services:\n  app:\n    build: .\n    image: x\n").is_err());
+        assert!(
+            parse_casaos_compose("bad", "services:\n  app:\n    build: .\n    image: x\n").is_err()
+        );
         assert!(parse_casaos_compose(
             "bad",
             "services:\n  app:\n    image: x\n    privileged: true\n"
@@ -695,7 +710,12 @@ x-casaos:
     #[test]
     fn docker_wins_over_proxmox_when_both_are_present() {
         assert_eq!(
-            installer_for_capabilities(&["host".into(), "docker".into(), "store".into(), "proxmox".into()]),
+            installer_for_capabilities(&[
+                "host".into(),
+                "docker".into(),
+                "store".into(),
+                "proxmox".into()
+            ]),
             Some("docker")
         );
         assert_eq!(

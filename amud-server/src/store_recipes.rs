@@ -206,7 +206,10 @@ async fn fetch_recipes() -> Result<RecipeCatalog, String> {
         .await
         .map_err(|e| format!("recipe download failed: {e}"))?;
     if !response.status().is_success() {
-        return Err(format!("recipe download failed: HTTP {}", response.status()));
+        return Err(format!(
+            "recipe download failed: HTTP {}",
+            response.status()
+        ));
     }
     let bytes = crate::http_client::read_body_capped(response, DOWNLOAD_CAP).await?;
     let files = tokio::task::spawn_blocking(move || extract_compose_files(&bytes))
@@ -370,12 +373,17 @@ fn parse_recipe_files(
 
 pub fn recipe_for_keys(status: &RecipeStatus, id: &str, name: &str) -> Option<CommunityRecipe> {
     let keys = [fold_id(id), fold_id(name)];
-    status.catalog.recipes.iter().find(|recipe| {
-        let folded_id = fold_id(&recipe.id);
-        let folded_name = fold_id(&recipe.name);
-        keys.iter()
-            .any(|key| !key.is_empty() && (key == &folded_id || key == &folded_name))
-    }).cloned()
+    status
+        .catalog
+        .recipes
+        .iter()
+        .find(|recipe| {
+            let folded_id = fold_id(&recipe.id);
+            let folded_name = fold_id(&recipe.name);
+            keys.iter()
+                .any(|key| !key.is_empty() && (key == &folded_id || key == &folded_name))
+        })
+        .cloned()
 }
 
 pub fn recipe_by_id(status: &RecipeStatus, id: &str) -> Option<CommunityRecipe> {
@@ -405,8 +413,7 @@ pub fn resolve_manifest(catalog: &Catalog, app_id: &str) -> Result<Manifest, Str
         return Ok(manifest.clone());
     }
     let recipes = cached_recipes();
-    let recipe = recipe_by_id(&recipes, app_id)
-        .ok_or_else(|| format!("unknown app {app_id}"))?;
+    let recipe = recipe_by_id(&recipes, app_id).ok_or_else(|| format!("unknown app {app_id}"))?;
     if local_manifest_wins(catalog, &recipe) {
         return catalog
             .apps

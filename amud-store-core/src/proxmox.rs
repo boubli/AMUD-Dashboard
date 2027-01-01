@@ -68,7 +68,12 @@ pub fn dry_run(manifest: &Manifest, inputs: &InputValues) -> DryRunPlan {
     }
 }
 
-fn run(runner: &dyn CommandRunner, program: &str, args: &[&str], log: JobLog<'_>) -> Result<String, String> {
+fn run(
+    runner: &dyn CommandRunner,
+    program: &str,
+    args: &[&str],
+    log: JobLog<'_>,
+) -> Result<String, String> {
     runner.run(
         program,
         &args.iter().map(|s| (*s).to_string()).collect::<Vec<_>>(),
@@ -97,7 +102,9 @@ fn find_template(explicit: &str) -> Result<String, String> {
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
         if (name.contains("debian") || name.contains("ubuntu"))
-            && (name.ends_with(".tar.zst") || name.ends_with(".tar.xz") || name.ends_with(".tar.gz"))
+            && (name.ends_with(".tar.zst")
+                || name.ends_with(".tar.xz")
+                || name.ends_with(".tar.gz"))
         {
             matches.push(entry.path());
         }
@@ -112,7 +119,11 @@ fn find_template(explicit: &str) -> Result<String, String> {
         })
 }
 
-fn next_vmid(runner: &dyn CommandRunner, explicit: &str, log: JobLog<'_>) -> Result<String, String> {
+fn next_vmid(
+    runner: &dyn CommandRunner,
+    explicit: &str,
+    log: JobLog<'_>,
+) -> Result<String, String> {
     if !explicit.trim().is_empty() {
         if explicit.chars().all(|c| c.is_ascii_digit()) {
             return Ok(explicit.trim().to_string());
@@ -136,7 +147,11 @@ fn storage_name(runner: &dyn CommandRunner, log: JobLog<'_>) -> String {
                 return name.to_string();
             }
         }
-        if let Some(name) = out.lines().nth(1).and_then(|line| line.split_whitespace().next()) {
+        if let Some(name) = out
+            .lines()
+            .nth(1)
+            .and_then(|line| line.split_whitespace().next())
+        {
             if !name.is_empty() {
                 return name.to_string();
             }
@@ -145,13 +160,18 @@ fn storage_name(runner: &dyn CommandRunner, log: JobLog<'_>) -> String {
     "local-lvm".into()
 }
 
-fn write_project(manifest: &Manifest, inputs: &InputValues, log: JobLog<'_>) -> Result<PathBuf, String> {
+fn write_project(
+    manifest: &Manifest,
+    inputs: &InputValues,
+    log: JobLog<'_>,
+) -> Result<PathBuf, String> {
     let root = store_dir();
     fs::create_dir_all(&root).map_err(|e| format!("create {}: {e}", root.display()))?;
     let dir = root.join(&manifest.id);
     fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
     let rendered = render_compose(manifest, inputs)?;
-    fs::write(dir.join("compose.yml"), rendered.as_bytes()).map_err(|e| format!("write compose: {e}"))?;
+    fs::write(dir.join("compose.yml"), rendered.as_bytes())
+        .map_err(|e| format!("write compose: {e}"))?;
     let mut env_body = String::new();
     for spec in &manifest.inputs {
         if spec.input_type == "password" {
@@ -170,12 +190,7 @@ fn write_project(manifest: &Manifest, inputs: &InputValues, log: JobLog<'_>) -> 
 
 fn ct_ip(runner: &dyn CommandRunner, vmid: &str, log: JobLog<'_>) -> Result<String, String> {
     for _ in 0..20 {
-        if let Ok(out) = run(
-            runner,
-            "pct",
-            &["exec", vmid, "--", "hostname", "-I"],
-            log,
-        ) {
+        if let Ok(out) = run(runner, "pct", &["exec", vmid, "--", "hostname", "-I"], log) {
             if let Some(ip) = out.split_whitespace().find(|part| part.contains('.')) {
                 return Ok(ip.to_string());
             }
@@ -186,7 +201,14 @@ fn ct_ip(runner: &dyn CommandRunner, vmid: &str, log: JobLog<'_>) -> Result<Stri
 }
 
 fn ensure_docker(runner: &dyn CommandRunner, vmid: &str, log: JobLog<'_>) -> Result<(), String> {
-    if run(runner, "pct", &["exec", vmid, "--", "docker", "compose", "version"], log).is_ok() {
+    if run(
+        runner,
+        "pct",
+        &["exec", vmid, "--", "docker", "compose", "version"],
+        log,
+    )
+    .is_ok()
+    {
         return Ok(());
     }
     log("Installing Docker from distribution packages inside the container");

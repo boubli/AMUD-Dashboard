@@ -395,7 +395,8 @@ fn finish_job_with_address(
             );
             if delete_card == 1 {
                 if let Ok(catalog) = catalog_or_load(conn) {
-                    if let Ok(manifest) = crate::store_recipes::resolve_manifest(&catalog, &app_id) {
+                    if let Ok(manifest) = crate::store_recipes::resolve_manifest(&catalog, &app_id)
+                    {
                         let _ = conn.execute(
                             "DELETE FROM apps WHERE lower(name) = lower(?) AND node_tag = ?",
                             params![manifest.name, node_id],

@@ -2488,10 +2488,7 @@ fn execute_store_job(
             .map_err(|e| format!("community recipe is not valid JSON: {e}"))?;
         let hash = amud_store_core::recipe_hash(&recipe);
         if job.recipe_hash.is_empty() || hash != job.recipe_hash || hash != job.manifest_hash {
-            return Err(format!(
-                "community recipe hash mismatch for {}",
-                job.app_id
-            ));
+            return Err(format!("community recipe hash mismatch for {}", job.app_id));
         }
         if recipe.bind_mounts && !job.accept_binds && job.job_action == "install" {
             return Err("community recipe bind mounts were not accepted".into());

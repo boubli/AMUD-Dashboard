@@ -185,7 +185,8 @@ pub fn dry_run_plan(
                 }],
                 notes: {
                     let mut notes = vec![
-                        "Dry-run only. No containers are created until install is confirmed.".into(),
+                        "Dry-run only. No containers are created until install is confirmed."
+                            .into(),
                         format!(
                             "Resolved inputs: {}",
                             serde_json::to_string(&redacted).unwrap_or_default()

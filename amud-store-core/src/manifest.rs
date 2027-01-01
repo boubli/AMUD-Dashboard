@@ -326,7 +326,10 @@ fn validate_compose(manifest: &Manifest, docker: &DockerSpec) -> Result<(), Stri
 fn validate_community_compose(manifest: &Manifest) -> Result<(), String> {
     let raw = manifest.compose_template.as_str();
     if raw.trim().is_empty() {
-        return Err(format!("{}: community compose template is empty", manifest.id));
+        return Err(format!(
+            "{}: community compose template is empty",
+            manifest.id
+        ));
     }
     crate::recipe::reject_unsafe_compose(raw).map_err(|e| format!("{}: {e}", manifest.id))?;
     let mut images = 0usize;

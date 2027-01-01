@@ -498,7 +498,11 @@ fn list_item(
     let icon = manifest
         .map(|item| item.icon.clone())
         .filter(|icon| !icon.is_empty())
-        .or_else(|| recipe.map(|item| item.icon.clone()).filter(|icon| !icon.is_empty()))
+        .or_else(|| {
+            recipe
+                .map(|item| item.icon.clone())
+                .filter(|icon| !icon.is_empty())
+        })
         .unwrap_or_else(|| app.icon.clone());
     json!({
         "id": id,
@@ -592,7 +596,8 @@ pub fn merged_catalog_json(
         }
     }
     for recipe in &recipes.catalog.recipes {
-        if matched_recipes.contains(&recipe.id) || crate::store_recipes::local_manifest_wins(catalog, recipe)
+        if matched_recipes.contains(&recipe.id)
+            || crate::store_recipes::local_manifest_wins(catalog, recipe)
         {
             continue;
         }
@@ -708,7 +713,8 @@ pub fn directory_item_json(
     if let Some(recipe) = crate::store_recipes::recipe_by_id(recipes, id) {
         if !crate::store_recipes::local_manifest_wins(catalog, &recipe) {
             let app = status.directory.apps.iter().find(|app| {
-                fold_id(&app.id) == fold_id(&recipe.id) || fold_id(&app.name) == fold_id(&recipe.name)
+                fold_id(&app.id) == fold_id(&recipe.id)
+                    || fold_id(&app.name) == fold_id(&recipe.name)
             });
             return community_item_json(&recipe, app);
         }

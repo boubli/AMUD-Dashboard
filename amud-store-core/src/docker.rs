@@ -307,12 +307,7 @@ pub fn pin_community_images(
         if image.is_empty() || image.contains('@') {
             continue;
         }
-        runner.run(
-            "docker",
-            &["pull".into(), image.clone()],
-            dir,
-            log,
-        )?;
+        runner.run("docker", &["pull".into(), image.clone()], dir, log)?;
         let digest_ref = runner.run(
             "docker",
             &[
