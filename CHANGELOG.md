@@ -8,6 +8,20 @@ All notable changes to AMUD Dashboard are documented here and on the docs site.
 
 ---
 
+## [1.9.10](https://github.com/boubli/AMUD-Dashboard/releases/tag/v1.9.10) — 2027-01-01
+
+### Added
+- Open-source Store directory from awesome-selfhosted
+- Community Compose recipes with admin review before install
+- Docker or Proxmox LXC installs chosen from the selected node's capabilities
+
+### Changed
+- Admin two-factor authentication is optional and can be turned on or off in Settings
+- Store readiness no longer requires a local catalog copy
+- Pi-hole and AdGuard Home ask for the app password, not the AMUD login
+
+---
+
 ## [1.9.9](https://github.com/boubli/AMUD-Dashboard/releases/tag/v1.9.9) — 2026-12-31
 
 ### Added

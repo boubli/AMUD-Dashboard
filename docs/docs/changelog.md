@@ -5,6 +5,22 @@ title: Changelog
 
 # Changelog
 
+## v1.9.10 — Store recipes, platform installs, and optional Admin 2FA
+
+**2027-01-01** · [Release notes](https://github.com/boubli/AMUD-Dashboard/releases/tag/v1.9.10)
+
+### Added
+- **Open-source Store directory** — `/store` browses awesome-selfhosted apps that publish a source repository and a free license.
+- **Community Compose recipes** — CasaOS AppStore recipes are matched to browse apps. An admin reviews images, ports, volumes, secrets, and the rendered Compose file before install.
+- **Platform-aware installs** — a node with Docker Compose uses the Docker installer. A Proxmox node without Docker uses LXC, then the same reviewed recipe. Docker wins when both are present.
+
+### Changed
+- **Admin 2FA is optional** — an admin turns it on or off in **Settings → Account security**. Login asks for a code only after that account has enabled it.
+- A local Store catalog is no longer required for Store readiness. Community jobs send the reviewed recipe and its hash.
+- Pi-hole and AdGuard Home still ask for an **app** admin password. Signing in to AMUD as admin does not set it.
+
+---
+
 ## v1.9.9 — Store, account security, and Add App
 
 **2026-12-31** · [Release notes](https://github.com/boubli/AMUD-Dashboard/releases/tag/v1.9.9)

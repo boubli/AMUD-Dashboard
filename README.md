@@ -13,6 +13,12 @@
 
 **[Changelog](https://boubli.github.io/AMUD-Dashboard/docs/changelog)** · **[Blog](https://boubli.github.io/AMUD-Dashboard/blog)** · **[Theme Gallery](https://boubli.github.io/AMUD-Dashboard/themes)** · **[Roadmap](https://boubli.github.io/AMUD-Dashboard/docs/roadmap)** · **[Docs](https://boubli.github.io/AMUD-Dashboard/)** · **[FAQ](https://boubli.github.io/AMUD-Dashboard/docs/faq)**
 
+### What's new in v1.9.10
+
+- **AMUD Store** — browse the open-source directory, review a community Compose recipe, and install on Docker or Proxmox LXC from the selected node.
+- **Admin 2FA** — two-factor authentication is optional. An admin turns it on or off in **Settings → Account security**.
+- **Store passwords** — Pi-hole and AdGuard Home ask for the app password. Signing in to AMUD as admin does not set it.
+
 ### What's new in v1.9.9
 
 - **Account security** — password and two-factor controls live under **Settings → Account security**. The top bar no longer carries a separate Account security button.
@@ -50,15 +56,15 @@
 
 Full history: **[Changelog](https://boubli.github.io/AMUD-Dashboard/docs/changelog)**
 
-### Release status (2026-12-31)
+### Release status (2027-01-01)
 
 Last **5** validated releases (full history: **[Changelog](https://boubli.github.io/AMUD-Dashboard/docs/changelog)**):
 
-- `v1.9.9` (current latest recommended)
+- `v1.9.10` (current latest recommended)
+- `v1.9.9`
 - `v1.9.8`
 - `v1.9.7`
 - `v1.9.6`
-- `v1.9.5`
 
 **Do not use:** `v1.8.6`, `v1.8.5` (layout), `v1.5.5.4`, `v1.5.6.1`, `v1.6.1` (withdrawn or broken).
 

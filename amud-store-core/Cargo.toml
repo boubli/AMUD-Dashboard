@@ -1,6 +1,6 @@
 [package]
 name = "amud-store-core"
-version = "1.9.9"
+version = "1.9.10"
 edition = "2021"
 description = "Declarative AMUD Store catalog parser and install drivers"
 

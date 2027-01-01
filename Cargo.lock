@@ -29,7 +29,7 @@ dependencies = [
 
 [[package]]
 name = "amud-agent"
-version = "1.9.9"
+version = "1.9.10"
 dependencies = [
  "amud-protocol",
  "amud-store-core",
@@ -51,7 +51,7 @@ dependencies = [
 
 [[package]]
 name = "amud-cli"
-version = "1.9.9"
+version = "1.9.10"
 dependencies = [
  "amud-import",
  "amud-store-core",
@@ -62,7 +62,7 @@ dependencies = [
 
 [[package]]
 name = "amud-import"
-version = "1.9.9"
+version = "1.9.10"
 dependencies = [
  "serde_json",
  "serde_yaml",
@@ -70,7 +70,7 @@ dependencies = [
 
 [[package]]
 name = "amud-protocol"
-version = "1.9.9"
+version = "1.9.10"
 dependencies = [
  "hex",
  "serde",
@@ -79,7 +79,7 @@ dependencies = [
 
 [[package]]
 name = "amud-server"
-version = "1.9.9"
+version = "1.9.10"
 dependencies = [
  "amud-import",
  "amud-protocol",
@@ -119,7 +119,7 @@ dependencies = [
 
 [[package]]
 name = "amud-store-core"
-version = "1.9.9"
+version = "1.9.10"
 dependencies = [
  "hex",
  "regex",
