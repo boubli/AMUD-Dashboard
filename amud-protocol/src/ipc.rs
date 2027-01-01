@@ -101,6 +101,15 @@ pub struct StoreJobRequest {
     /// Remove only: delete named volumes. Default keeps application data.
     #[serde(default)]
     pub delete_volumes: bool,
+    /// Reviewed community recipe JSON. Empty for a local pinned package.
+    #[serde(default)]
+    pub recipe_json: String,
+    /// Hash of the reviewed community recipe.
+    #[serde(default)]
+    pub recipe_hash: String,
+    /// Admin accepted bind mounts and host paths on a community recipe.
+    #[serde(default)]
+    pub accept_binds: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

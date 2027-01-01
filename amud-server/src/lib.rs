@@ -91,6 +91,7 @@ pub mod smart_home {
 }
 pub mod store;
 pub mod store_directory;
+pub mod store_recipes;
 pub mod telemetry_broadcast;
 pub mod templates;
 pub mod totp;

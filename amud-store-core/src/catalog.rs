@@ -48,6 +48,9 @@ pub fn catalog_dir() -> PathBuf {
 pub fn load_catalog(dir: &Path) -> Result<Catalog, String> {
     let mut apps = Vec::new();
     let mut errors = Vec::new();
+    if !dir.is_dir() {
+        return Ok(Catalog::default());
+    }
     let entries = fs::read_dir(dir).map_err(|e| format!("read catalog {}: {e}", dir.display()))?;
     for entry in entries {
         let entry = match entry {

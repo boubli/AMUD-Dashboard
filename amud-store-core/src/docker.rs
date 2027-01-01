@@ -264,7 +264,7 @@ impl DockerDriver {
         let mut last = String::from("no response");
         while Instant::now() < deadline {
             match probe_http(&url) {
-                Ok(status) if status == expect => {
+                Ok(status) if healthcheck_ok(status, expect) => {
                     log(&format!("Healthcheck passed ({status})"));
                     return Ok(());
                 }
@@ -278,6 +278,71 @@ impl DockerDriver {
             HEALTH_TIMEOUT.as_secs()
         ))
     }
+}
+
+fn healthcheck_ok(status: u16, expect: u16) -> bool {
+    if expect == 0 {
+        (200..400).contains(&status)
+    } else {
+        status == expect
+    }
+}
+
+/// Pin every community image tag to the digest Docker just pulled.
+pub fn pin_community_images(
+    runner: &dyn CommandRunner,
+    dir: &Path,
+    log: JobLog<'_>,
+) -> Result<Vec<String>, String> {
+    let path = dir.join("compose.yml");
+    let raw = fs::read_to_string(&path).map_err(|e| format!("read compose: {e}"))?;
+    let mut pinned = raw.clone();
+    let mut recorded = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        let Some(rest) = trimmed.strip_prefix("image:") else {
+            continue;
+        };
+        let image = rest.trim().trim_matches('"').trim_matches('\'').to_string();
+        if image.is_empty() || image.contains('@') {
+            continue;
+        }
+        runner.run(
+            "docker",
+            &["pull".into(), image.clone()],
+            dir,
+            log,
+        )?;
+        let digest_ref = runner.run(
+            "docker",
+            &[
+                "inspect".into(),
+                "--format".into(),
+                "{{index .RepoDigests 0}}".into(),
+                image.clone(),
+            ],
+            dir,
+            log,
+        )?;
+        let digest_ref = digest_ref.lines().next().unwrap_or("").trim().to_string();
+        let Some((_, digest)) = digest_ref.split_once('@') else {
+            return Err(format!("could not resolve a digest for {image}"));
+        };
+        if !digest.starts_with("sha256:") || digest.len() != 71 {
+            return Err(format!("docker inspect returned a bad digest for {image}"));
+        }
+        let replacement = format!("{image}@{digest}");
+        pinned = pinned.replace(&image, &replacement);
+        recorded.push(replacement);
+        log(&format!("Pinned {image} to {digest}"));
+    }
+    fs::write(&path, pinned.as_bytes()).map_err(|e| format!("write pinned compose: {e}"))?;
+    fs::write(
+        dir.join("pins.json"),
+        serde_json::to_vec(&recorded).unwrap_or_else(|_| b"[]".to_vec()),
+    )
+    .map_err(|e| format!("write pins: {e}"))?;
+    Ok(recorded)
 }
 
 /// Minimal HTTP GET for a healthcheck on the agent's own host. Only `http` is
@@ -336,6 +401,9 @@ impl InstallDriver for DockerDriver {
     ) -> Result<(), String> {
         let dir = self.write_compose(manifest, inputs, log)?;
         let redact = |line: &str| redact_text(line, manifest, inputs);
+        if manifest.community {
+            pin_community_images(self.runner.as_ref(), &dir, log)?;
+        }
         self.runner.run(
             "docker",
             &Self::compose_args(manifest, &["pull"]),
@@ -372,6 +440,9 @@ impl InstallDriver for DockerDriver {
     ) -> Result<(), String> {
         let dir = self.write_compose(manifest, inputs, log)?;
         let redact = |line: &str| redact_text(line, manifest, inputs);
+        if manifest.community {
+            pin_community_images(self.runner.as_ref(), &dir, log)?;
+        }
         self.runner.run(
             "docker",
             &Self::compose_args(manifest, &["pull"]),

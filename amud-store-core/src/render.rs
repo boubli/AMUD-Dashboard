@@ -131,9 +131,16 @@ pub fn render_compose(manifest: &Manifest, inputs: &InputValues) -> Result<Strin
         .docker
         .as_ref()
         .ok_or_else(|| format!("{} has no docker compose template", manifest.id))?;
-    let path = manifest.root.join(&docker.compose);
-    let raw = fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let raw = if !manifest.compose_template.is_empty() {
+        manifest.compose_template.clone()
+    } else {
+        let path = manifest.root.join(&docker.compose);
+        fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?
+    };
     let rendered = render_compose_template(&raw, manifest, inputs)?;
+    if manifest.community {
+        return Ok(rendered);
+    }
     for source in &manifest.sources {
         if source.kind == "image" && !rendered.contains(&source.digest) {
             return Err(format!(
@@ -176,13 +183,21 @@ pub fn dry_run_plan(
                     path: format!("amud-{}/compose.yml", manifest.id),
                     contents: compose,
                 }],
-                notes: vec![
-                    "Dry-run only. No containers are created until install is confirmed.".into(),
-                    format!(
-                        "Resolved inputs: {}",
-                        serde_json::to_string(&redacted).unwrap_or_default()
-                    ),
-                ],
+                notes: {
+                    let mut notes = vec![
+                        "Dry-run only. No containers are created until install is confirmed.".into(),
+                        format!(
+                            "Resolved inputs: {}",
+                            serde_json::to_string(&redacted).unwrap_or_default()
+                        ),
+                    ];
+                    if manifest.community {
+                        notes.push(
+                            "Community image tags are resolved to digests at install time.".into(),
+                        );
+                    }
+                    notes
+                },
             })
         }
         "proxmox_lxc" => Ok(crate::proxmox::dry_run(manifest, &redacted)),

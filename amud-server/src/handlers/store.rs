@@ -19,36 +19,48 @@ fn csrf_ok(headers: &HeaderMap, state: &AppState) -> bool {
     validate_csrf(headers, &state.sessions, None)
 }
 
+fn node_installer(capabilities: &[String]) -> Option<&'static str> {
+    amud_store_core::installer_for_capabilities(capabilities)
+}
+
 fn nodes_payload(state: &AppState) -> Value {
     let meta = state.nodes_meta.read().unwrap();
     let nodes: Vec<Value> = meta
         .iter()
         .map(|(tag, node)| {
+            let installer = if node.connected {
+                node_installer(&node.capabilities)
+            } else {
+                None
+            };
             json!({
                 "id": tag,
                 "connected": node.connected,
                 "capabilities": node.capabilities,
                 "platform": node.platform,
-                "store": node.connected && node.capabilities.iter().any(|c| c == "store"),
+                "store": installer.is_some(),
+                "installer": installer,
             })
         })
         .collect();
     json!(nodes)
 }
 
-/// A node may take Store jobs only while its agent is connected and reports the
-/// `store` capability, which the agent sets after checking for the Compose
-/// plugin and a valid catalog. The Docker socket alone is not enough.
-fn node_store_error(state: &AppState, node_id: &str) -> Option<&'static str> {
+fn node_driver(state: &AppState, node_id: &str) -> Result<String, &'static str> {
     let meta = state.nodes_meta.read().unwrap();
     match meta.get(node_id) {
-        None => Some("Unknown node"),
-        Some(node) if !node.connected => Some("Agent not connected"),
-        Some(node) if !node.capabilities.iter().any(|c| c == "store") => Some(
-            "This node cannot run Store jobs: its agent needs Docker, the Docker Compose plugin and the Store catalog (see the agent log)",
-        ),
-        Some(_) => None,
+        None => Err("Unknown node"),
+        Some(node) if !node.connected => Err("Agent not connected"),
+        Some(node) => node_installer(&node.capabilities)
+            .map(str::to_string)
+            .ok_or("This node cannot run Store jobs: it needs Docker Compose, or Proxmox when Docker is not available"),
     }
+}
+
+/// A node may take Store jobs only while its agent is connected and reports a
+/// usable installer: Docker Compose, or Proxmox LXC when Docker is absent.
+fn node_store_error(state: &AppState, node_id: &str) -> Option<&'static str> {
+    node_driver(state, node_id).err()
 }
 
 pub async fn store_page_handler(
@@ -97,12 +109,14 @@ pub async fn store_catalog_handler(
     }
     let catalog = with_db(state.db.clone(), crate::store::catalog_or_load).await;
     let directory = crate::store_directory::directory_snapshot(false).await;
+    let recipes = crate::store_recipes::recipes_snapshot(false).await;
     match catalog {
         Ok(catalog) => api_json(
             StatusCode::OK,
             crate::store_directory::merged_catalog_json(
                 &catalog,
                 &directory,
+                &recipes,
                 nodes_payload(&state),
             ),
         )
@@ -125,12 +139,14 @@ pub async fn store_directory_refresh_handler(
     }
     let catalog = with_db(state.db.clone(), crate::store::catalog_or_load).await;
     let directory = crate::store_directory::directory_snapshot(true).await;
+    let recipes = crate::store_recipes::recipes_snapshot(true).await;
     match catalog {
         Ok(catalog) => api_json(
             StatusCode::OK,
             crate::store_directory::merged_catalog_json(
                 &catalog,
                 &directory,
+                &recipes,
                 nodes_payload(&state),
             ),
         )
@@ -151,9 +167,10 @@ pub async fn store_catalog_item_handler(
     }
     let catalog = with_db(state.db.clone(), crate::store::catalog_or_load).await;
     let directory = crate::store_directory::directory_snapshot(false).await;
+    let recipes = crate::store_recipes::recipes_snapshot(false).await;
     match catalog {
         Ok(catalog) => {
-            match crate::store_directory::directory_item_json(&catalog, &directory, &id) {
+            match crate::store_directory::directory_item_json(&catalog, &directory, &recipes, &id) {
                 Some(item) => api_json(StatusCode::OK, item).into_response(),
                 None => api_json(StatusCode::NOT_FOUND, json!({ "error": "unknown app" }))
                     .into_response(),
@@ -184,6 +201,12 @@ pub struct StoreBody {
     pub delete_volumes: Option<bool>,
     #[serde(default)]
     pub delete_card: Option<bool>,
+    #[serde(default)]
+    pub accept_binds: Option<bool>,
+    #[serde(default)]
+    pub recipe_hash: Option<String>,
+    #[serde(default)]
+    pub reviewed: Option<bool>,
 }
 
 pub async fn store_dry_run_handler(
@@ -197,7 +220,13 @@ pub async fn store_dry_run_handler(
     if !csrf_ok(&headers, &state) {
         return csrf_forbidden_response().into_response();
     }
-    let driver = body.driver.clone().unwrap_or_else(|| "docker".into());
+    let node_id = body
+        .node_id
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "Local".into());
+    let driver = node_driver(&state, &node_id)
+        .unwrap_or_else(|_| body.driver.clone().unwrap_or_else(|| "docker".into()));
     let provided = crate::store::parse_inputs(body.inputs.as_ref());
     let catalog = with_db(state.db.clone(), crate::store::catalog_or_load).await;
     let Ok(catalog) = catalog else {
@@ -207,11 +236,12 @@ pub async fn store_dry_run_handler(
         )
         .into_response();
     };
-    let Some(manifest) = catalog.get(&body.app_id) else {
+    let _ = crate::store_recipes::recipes_snapshot(false).await;
+    let Ok(manifest) = crate::store_recipes::resolve_manifest(&catalog, &body.app_id) else {
         return api_json(StatusCode::NOT_FOUND, json!({ "error": "unknown app" })).into_response();
     };
-    match crate::store::validated_inputs(manifest, &provided)
-        .and_then(|inputs| amud_store_core::dry_run_plan(manifest, &driver, &inputs))
+    match crate::store::validated_inputs(&manifest, &provided)
+        .and_then(|inputs| amud_store_core::dry_run_plan(&manifest, &driver, &inputs))
     {
         Ok(plan) => api_json(
             StatusCode::OK,
@@ -228,11 +258,19 @@ async fn enqueue_job(state: &Arc<AppState>, body: StoreBody, action: &str) -> Re
         .clone()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "Local".into());
-    let driver = body.driver.clone().unwrap_or_else(|| "docker".into());
+    let driver = match node_driver(state, &node_id) {
+        Ok(driver) => driver,
+        Err(reason) => {
+            return api_json(StatusCode::CONFLICT, json!({ "error": reason }));
+        }
+    };
     let provided = crate::store::parse_inputs(body.inputs.as_ref());
     let register = body.register.unwrap_or(false);
     let delete_volumes = action == "remove" && body.delete_volumes.unwrap_or(false);
     let delete_card = action == "remove" && body.delete_card.unwrap_or(false);
+    let accept_binds = body.accept_binds.unwrap_or(false);
+    let reviewed = body.reviewed.unwrap_or(false);
+    let client_hash = body.recipe_hash.clone().unwrap_or_default();
     let app_id = body.app_id.clone();
     let action_owned = action.to_string();
     let job_id = generate_session_token();
@@ -242,12 +280,13 @@ async fn enqueue_job(state: &Arc<AppState>, body: StoreBody, action: &str) -> Re
     if let Some(reason) = node_store_error(state, &node_id) {
         return api_json(StatusCode::CONFLICT, json!({ "error": reason }));
     }
-    if driver != "docker" {
+    if driver != "docker" && driver != "proxmox_lxc" {
         return api_json(
             StatusCode::BAD_REQUEST,
-            json!({ "error": "only the docker driver can run Store jobs" }),
+            json!({ "error": "this node has no Store installer" }),
         );
     }
+    let _ = crate::store_recipes::recipes_snapshot(false).await;
 
     let prepared = {
         let db = state.db.lock().unwrap();
@@ -263,9 +302,45 @@ async fn enqueue_job(state: &Arc<AppState>, body: StoreBody, action: &str) -> Re
                 return api_json(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": err }));
             }
         };
-        let Some(manifest) = catalog.get(&app_id).cloned() else {
-            return api_json(StatusCode::NOT_FOUND, json!({ "error": "unknown app" }));
+        let manifest = match crate::store_recipes::resolve_manifest(&catalog, &app_id) {
+            Ok(manifest) => manifest,
+            Err(_) => {
+                return api_json(StatusCode::NOT_FOUND, json!({ "error": "unknown app" }));
+            }
         };
+        let recipes = crate::store_recipes::cached_recipes();
+        let recipe = if manifest.community {
+            crate::store_recipes::recipe_by_id(&recipes, &app_id)
+        } else {
+            None
+        };
+        if manifest.community && action == "install" {
+            if !reviewed {
+                return api_json(
+                    StatusCode::BAD_REQUEST,
+                    json!({ "error": "review the community recipe before install" }),
+                );
+            }
+            let Some(recipe) = recipe.as_ref() else {
+                return api_json(
+                    StatusCode::NOT_FOUND,
+                    json!({ "error": "community recipe is no longer available" }),
+                );
+            };
+            let hash = amud_store_core::recipe_hash(recipe);
+            if !client_hash.is_empty() && client_hash != hash {
+                return api_json(
+                    StatusCode::CONFLICT,
+                    json!({ "error": "the community recipe changed; review it again" }),
+                );
+            }
+            if recipe.bind_mounts && !accept_binds {
+                return api_json(
+                    StatusCode::BAD_REQUEST,
+                    json!({ "error": "confirm the bind mounts and host paths before install" }),
+                );
+            }
+        }
         let installed = crate::store::installed_exists(&db, &node_id, &app_id);
         if action == "install" && installed {
             return api_json(
@@ -320,16 +395,36 @@ async fn enqueue_job(state: &Arc<AppState>, body: StoreBody, action: &str) -> Re
         ) {
             return api_json(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": err }));
         }
-        let hash = amud_store_core::manifest_fingerprint(&manifest);
-        (inputs, driver, manifest.version.clone(), hash)
+        let hash = if manifest.community {
+            recipe
+                .as_ref()
+                .map(amud_store_core::recipe_hash)
+                .unwrap_or_else(|| amud_store_core::manifest_fingerprint(&manifest))
+        } else {
+            amud_store_core::manifest_fingerprint(&manifest)
+        };
+        let recipe_json = recipe
+            .as_ref()
+            .and_then(|item| serde_json::to_string(item).ok())
+            .unwrap_or_default();
+        (
+            inputs,
+            driver,
+            manifest.version.clone(),
+            hash.clone(),
+            recipe_json,
+            hash,
+            manifest.community,
+        )
     };
 
-    let (inputs, driver, manifest_version, manifest_hash) = prepared;
+    let (inputs, driver, manifest_version, manifest_hash, recipe_json, recipe_hash, _community) =
+        prepared;
     let has_secret = inputs.values().any(|value| !value.is_empty()) && {
         let db = state.db.lock().unwrap();
         crate::store::catalog_or_load(&db)
             .ok()
-            .and_then(|catalog| catalog.get(&app_id).cloned())
+            .and_then(|catalog| crate::store_recipes::resolve_manifest(&catalog, &app_id).ok())
             .map(|manifest| {
                 manifest.inputs.iter().any(|spec| {
                     spec.input_type == "password"
@@ -348,6 +443,9 @@ async fn enqueue_job(state: &Arc<AppState>, body: StoreBody, action: &str) -> Re
         manifest_version,
         manifest_hash,
         delete_volumes,
+        recipe_json,
+        recipe_hash,
+        accept_binds,
     };
     if let Some(handle) = crate::agent::agent_session_for(state, &node_id) {
         if has_secret && !handle.confidential {
@@ -592,14 +690,13 @@ pub async fn store_adopt_handler(
         .unwrap_or_default();
     let result = with_db(state.db.clone(), move |db| {
         let catalog = crate::store::catalog_or_load(db)?;
-        let manifest = catalog
-            .get(&app_id)
-            .ok_or_else(|| "unknown app".to_string())?;
-        let inputs = crate::store::validated_inputs(manifest, &provided)?;
+        let _ = crate::store_recipes::cached_recipes();
+        let manifest = crate::store_recipes::resolve_manifest(&catalog, &app_id)?;
+        let inputs = crate::store::validated_inputs(&manifest, &provided)?;
         crate::store::adopt_app(
             db,
             &node_id,
-            manifest,
+            &manifest,
             &inputs,
             url.as_deref(),
             api_key.as_deref(),

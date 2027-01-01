@@ -177,6 +177,7 @@
         $("store-link-panel").hidden = installable;
         if (installable) {
             renderForm();
+            renderReview();
             updateNodeState();
         } else {
             $("store-link-name").value = manifest.name || "";
@@ -210,12 +211,69 @@
                 field = document.createElement("input");
                 field.type = input.type === "password" ? "password" : "text";
                 field.value = input.default || "";
+                if (input.type === "password") {
+                    field.autocomplete = "new-password";
+                    field.placeholder = t("appPasswordHint", "App password, not your AMUD login");
+                }
             }
             field.setAttribute("data-input", input.id);
             if (input.required) field.required = true;
             label.appendChild(field);
+            if (input.type === "password") {
+                const hint = document.createElement("span");
+                hint.className = "store-muted";
+                hint.textContent = t("appPasswordHelp", "This password belongs to the app. Signing in to AMUD as admin does not set it.");
+                label.appendChild(hint);
+            }
             form.appendChild(label);
         });
+    }
+
+    function selectedInstaller() {
+        const node = state.nodes.find((n) => n.id === selectedNode());
+        return (node && node.installer) || "docker";
+    }
+
+    function renderReview() {
+        const review = $("store-review");
+        const community = Boolean(state.selected && state.selected.community);
+        review.hidden = !community;
+        $("store-review-confirm-wrap").hidden = !community;
+        $("store-accept-binds-wrap").hidden = !(community && state.selected.bind_mounts);
+        $("store-review-confirm").checked = false;
+        $("store-accept-binds").checked = false;
+        if (!community) return;
+        const list = (title, items) => title + ": " + (items.length ? items.join(", ") : "—");
+        $("store-review-images").textContent = list(t("images", "Images"), state.selected.images || []);
+        $("store-review-ports").textContent = list(
+            t("ports", "Ports"),
+            (state.selected.ports || []).map((port) => (port.published || "") + " → " + (port.target || ""))
+        );
+        $("store-review-volumes").textContent = list(
+            t("volumes", "Volumes"),
+            (state.selected.volumes || []).map((vol) => (vol.source || "") + " → " + (vol.target || vol.id || ""))
+        );
+        $("store-review-env").textContent = list(
+            t("secrets", "Environment and secrets"),
+            (state.selected.env || []).map((env) => env.name + (env.secret ? " (secret)" : ""))
+        );
+        $("store-review-compose").textContent = state.selected.compose || "";
+    }
+
+    function requireInputs() {
+        const missing = [];
+        document.querySelectorAll("#store-form [data-input]").forEach((el) => {
+            el.classList.remove("is-missing");
+            if (el.required && !(el.value || "").trim()) {
+                el.classList.add("is-missing");
+                missing.push(el);
+            }
+        });
+        if (!missing.length) return true;
+        missing[0].focus();
+        const label = missing[0].closest("label");
+        const name = label ? label.childNodes[0].textContent.trim() : "A required field";
+        throw new Error(name + " " + t("required", "is required"));
     }
 
     function logLine(text) {
@@ -243,12 +301,13 @@
     }
 
     async function preview() {
+        requireInputs();
         const plan = await api("/api/store/dry-run", {
             method: "POST",
             body: JSON.stringify({
                 app_id: state.selected.id,
                 node_id: selectedNode(),
-                driver: "docker",
+                driver: selectedInstaller(),
                 inputs: collectInputs(),
             }),
         });
@@ -259,6 +318,13 @@
 
     async function install() {
         try {
+            requireInputs();
+            if (state.selected.community && !$("store-review-confirm").checked) {
+                throw new Error(t("reviewNeeded", "Review and confirm the recipe before install."));
+            }
+            if (state.selected.community && state.selected.bind_mounts && !$("store-accept-binds").checked) {
+                throw new Error(t("bindsNeeded", "Confirm the bind mounts and host paths before install."));
+            }
             if ($("store-dry-run").checked) {
                 await preview();
                 if (!window.confirm(t("proceed", "Proceed with install on") + " " + selectedNode() + "?")) return;
@@ -268,9 +334,12 @@
                 body: JSON.stringify({
                     app_id: state.selected.id,
                     node_id: selectedNode(),
-                    driver: "docker",
+                    driver: selectedInstaller(),
                     inputs: collectInputs(),
                     register: $("store-register").checked,
+                    reviewed: Boolean(state.selected.community ? $("store-review-confirm").checked : true),
+                    accept_binds: Boolean($("store-accept-binds") && $("store-accept-binds").checked),
+                    recipe_hash: state.selected.recipe_hash || "",
                 }),
             });
             watchJob(result.job_id);
@@ -281,6 +350,7 @@
 
     async function adopt() {
         try {
+            requireInputs();
             await api("/api/store/adopt", {
                 method: "POST",
                 body: JSON.stringify({
@@ -332,7 +402,10 @@
         nodes.forEach((node) => {
             const opt = document.createElement("option");
             opt.value = node.id;
-            opt.textContent = node.id + " · " + (node.store ? t("storeReady", "Store ready") : t("storeUnavailable", "Store unavailable"));
+            const installer = node.installer === "proxmox_lxc"
+                ? t("proxmoxInstaller", "Proxmox LXC installer")
+                : (node.installer === "docker" ? t("dockerInstaller", "Docker installer") : t("storeUnavailable", "Store unavailable"));
+            opt.textContent = node.id + " · " + installer;
             select.appendChild(opt);
         });
         if (previous && nodes.some((node) => node.id === previous)) {
@@ -367,7 +440,18 @@
         const install = $("store-install");
         if (!install) return;
         install.disabled = !ready;
-        install.title = ready ? "" : t("nodeBlocked", "This node cannot run Store jobs. Its agent needs Docker, the Docker Compose plugin and the Store catalog.");
+        install.title = ready ? "" : t("nodeBlocked", "This node cannot run Store jobs. Its agent needs Docker Compose, or Proxmox LXC when Docker is not available.");
+        if (state.selected && state.selected.community && ready) {
+            const reviewed = $("store-review-confirm").checked;
+            const bindsOk = !state.selected.bind_mounts || $("store-accept-binds").checked;
+            install.disabled = !(reviewed && bindsOk);
+        }
+        const label = $("store-installer-label");
+        if (label) {
+            label.textContent = node && node.installer === "proxmox_lxc"
+                ? t("proxmoxInstaller", "Proxmox LXC installer")
+                : (node && node.installer === "docker" ? t("dockerInstaller", "Docker installer") : t("storeUnavailable", "Store unavailable"));
+        }
     }
 
     async function loadInstalled() {
@@ -500,6 +584,8 @@
     });
     $("store-node").addEventListener("change", updateNodeState);
     $("store-advanced").addEventListener("change", renderForm);
+    $("store-review-confirm").addEventListener("change", updateNodeState);
+    $("store-accept-binds").addEventListener("change", updateNodeState);
     $("store-preview").addEventListener("click", () => preview().catch((err) => logLine(String(err.message || err) + "\n")));
     $("store-install").addEventListener("click", install);
     $("store-adopt").addEventListener("click", adopt);

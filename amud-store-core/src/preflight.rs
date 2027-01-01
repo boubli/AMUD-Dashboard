@@ -63,17 +63,17 @@ pub fn check_host_ports(
 }
 
 /// Everything the Docker driver needs on this host: the Compose plugin, a
-/// readable catalog with at least one valid app, and an absolute work directory.
+/// readable catalog directory when one is present, and an absolute work
+/// directory. Community recipes arrive with the job, so an empty local
+/// catalog no longer blocks Store readiness.
 pub fn docker_preflight() -> Result<StorePreflight, String> {
     let compose_version = compose_version()?;
     let catalog_dir = catalog_dir();
-    let catalog = load_catalog(&catalog_dir)?;
-    if catalog.apps.is_empty() {
-        return Err(format!(
-            "no valid Store manifests in {} (set AMUD_STORE_CATALOG)",
-            catalog_dir.display()
-        ));
-    }
+    let catalog = if catalog_dir.is_dir() {
+        load_catalog(&catalog_dir)?
+    } else {
+        crate::catalog::Catalog::default()
+    };
     let store_dir = store_dir();
     if !store_dir.is_absolute() {
         return Err(format!(

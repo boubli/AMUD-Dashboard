@@ -291,13 +291,13 @@ fn agent_capabilities() -> Vec<String> {
     #[cfg(unix)]
     if docker_enabled() {
         caps.push("docker".to_string());
-        #[cfg(feature = "store")]
-        if store_ready() {
-            caps.push("store".to_string());
-        }
     }
     if is_proxmox_host() {
         caps.push("proxmox".to_string());
+    }
+    #[cfg(all(unix, feature = "store"))]
+    if store_ready() {
+        caps.push("store".to_string());
     }
     caps
 }
@@ -1291,10 +1291,9 @@ fn docker_socket_path() -> String {
 #[cfg(all(unix, feature = "store"))]
 const STORE_PREFLIGHT_TTL: Duration = Duration::from_secs(300);
 
-/// Whether this node can run Store jobs: Docker is enabled, the Compose plugin
-/// answers, and a valid catalog is on disk. The reason is logged when it changes
-/// so a missing prerequisite is visible in the agent log rather than as a
-/// failed install.
+/// Whether this node can run Store jobs: Docker plus Compose, or Proxmox when
+/// Docker is not available. A local catalog is no longer required because
+/// community recipes arrive with the job.
 #[cfg(all(unix, feature = "store"))]
 fn store_ready() -> bool {
     static CACHE: OnceLock<Mutex<Option<(Instant, bool)>>> = OnceLock::new();
@@ -1306,16 +1305,25 @@ fn store_ready() -> bool {
         }
     }
     let previous = guard.map(|(_, ready)| ready);
-    let result = amud_store_core::docker_preflight();
-    let ready = result.is_ok();
+    let docker = amud_store_core::docker_preflight();
+    let proxmox = is_proxmox_host()
+        && (std::path::Path::new("/usr/sbin/pct").exists()
+            || std::path::Path::new("/usr/bin/pct").exists()
+            || std::path::Path::new("/etc/pve").is_dir());
+    let store_dir = amud_store_core::store_dir();
+    let ready = docker.is_ok() || (proxmox && store_dir.is_absolute());
     if previous != Some(ready) {
-        match &result {
+        match &docker {
             Ok(report) => println!(
                 "AMUD Store ready: docker compose {}, {} app(s) in {}, work dir {}",
                 report.compose_version,
                 report.catalog_apps,
                 report.catalog_dir.display(),
                 report.store_dir.display()
+            ),
+            Err(reason) if proxmox && store_dir.is_absolute() => println!(
+                "AMUD Store ready: Proxmox LXC installer, work dir {}",
+                store_dir.display()
             ),
             Err(reason) => println!("AMUD Store disabled on this node: {reason}"),
         }
@@ -2472,32 +2480,52 @@ fn execute_store_job(
         // current, and the error tells the admin exactly what is missing.
         amud_store_core::docker_preflight()?;
     }
-    let catalog = amud_store_core::load_catalog(&amud_store_core::catalog_dir())?;
-    let manifest = catalog
-        .get(&job.app_id)
-        .ok_or_else(|| format!("unknown catalog app {}", job.app_id))?
-        .clone();
-    if job.manifest_version.is_empty() || job.manifest_hash.is_empty() {
-        return Err("store job is missing the catalog version or fingerprint".into());
+    if job.driver == "proxmox_lxc" && !is_proxmox_host() {
+        return Err("this node is not a Proxmox host".into());
     }
-    if job.manifest_version != manifest.version {
-        return Err(format!(
-            "catalog version mismatch for {}: server {} agent {}",
-            job.app_id, job.manifest_version, manifest.version
-        ));
-    }
-    let local_hash = amud_store_core::manifest_fingerprint(&manifest);
-    if local_hash != job.manifest_hash {
-        return Err(format!(
-            "catalog fingerprint mismatch for {}: this agent has a different copy of the app",
-            job.app_id
-        ));
-    }
+    let manifest = if !job.recipe_json.trim().is_empty() {
+        let recipe: amud_store_core::CommunityRecipe = serde_json::from_str(&job.recipe_json)
+            .map_err(|e| format!("community recipe is not valid JSON: {e}"))?;
+        let hash = amud_store_core::recipe_hash(&recipe);
+        if job.recipe_hash.is_empty() || hash != job.recipe_hash || hash != job.manifest_hash {
+            return Err(format!(
+                "community recipe hash mismatch for {}",
+                job.app_id
+            ));
+        }
+        if recipe.bind_mounts && !job.accept_binds && job.job_action == "install" {
+            return Err("community recipe bind mounts were not accepted".into());
+        }
+        amud_store_core::recipe_to_manifest(&recipe)?
+    } else {
+        let catalog = amud_store_core::load_catalog(&amud_store_core::catalog_dir())?;
+        let manifest = catalog
+            .get(&job.app_id)
+            .ok_or_else(|| format!("unknown catalog app {}", job.app_id))?
+            .clone();
+        if job.manifest_version.is_empty() || job.manifest_hash.is_empty() {
+            return Err("store job is missing the catalog version or fingerprint".into());
+        }
+        if job.manifest_version != manifest.version {
+            return Err(format!(
+                "catalog version mismatch for {}: server {} agent {}",
+                job.app_id, job.manifest_version, manifest.version
+            ));
+        }
+        let local_hash = amud_store_core::manifest_fingerprint(&manifest);
+        if local_hash != job.manifest_hash {
+            return Err(format!(
+                "catalog fingerprint mismatch for {}: this agent has a different copy of the app",
+                job.app_id
+            ));
+        }
+        manifest
+    };
     let driver = amud_store_core::driver_for(&job.driver)?;
     match job.job_action.as_str() {
         "install" | "upgrade" => {
             let inputs = amud_store_core::validate_inputs(&manifest, &job.inputs)?;
-            if job.job_action == "install" {
+            if job.job_action == "install" && job.driver == "docker" {
                 amud_store_core::check_host_ports(&manifest, &inputs)?;
             }
             if job.job_action == "upgrade" {
@@ -2505,7 +2533,19 @@ fn execute_store_job(
             } else {
                 driver.install(&manifest, &inputs, &mut |line| send_log(line))?;
             }
-            Ok((Some("running".into()), None))
+            let pins = std::fs::read_to_string(
+                amud_store_core::store_dir()
+                    .join(&manifest.id)
+                    .join("pins.json"),
+            )
+            .ok();
+            let address = std::fs::read_to_string(
+                amud_store_core::store_dir()
+                    .join(&manifest.id)
+                    .join("address"),
+            )
+            .ok();
+            Ok((Some("running".into()), pins.or(address)))
         }
         "remove" => {
             driver.remove(&manifest, job.delete_volumes, &mut |line| send_log(line))?;

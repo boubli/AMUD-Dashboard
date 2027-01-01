@@ -20,6 +20,13 @@ pub struct Manifest {
     #[serde(default)]
     pub sources: Vec<SourcePin>,
     pub docker: Option<DockerSpec>,
+    /// Community recipes arrive unpinned. Digests are resolved at install time.
+    #[serde(default)]
+    pub community: bool,
+    /// In-memory Compose template for a community recipe. Local packages keep
+    /// the template on disk and checksum it.
+    #[serde(skip)]
+    pub compose_template: String,
     #[serde(skip)]
     pub root: PathBuf,
 }
@@ -164,7 +171,9 @@ pub fn validate_manifest(manifest: &Manifest) -> Result<(), String> {
         match source.kind.as_str() {
             "image" => {
                 saw_image = true;
-                if !source.digest.starts_with("sha256:") || source.digest.len() != 71 {
+                if !manifest.community
+                    && (!source.digest.starts_with("sha256:") || source.digest.len() != 71)
+                {
                     return Err(format!(
                         "{}: image {} is missing a sha256 digest",
                         manifest.id, source.reference
@@ -208,7 +217,11 @@ pub fn validate_manifest(manifest: &Manifest) -> Result<(), String> {
                 manifest.id
             ));
         }
-        validate_compose(manifest, docker)?;
+        if manifest.community {
+            validate_community_compose(manifest)?;
+        } else {
+            validate_compose(manifest, docker)?;
+        }
     }
     Ok(())
 }
@@ -310,11 +323,42 @@ fn validate_compose(manifest: &Manifest, docker: &DockerSpec) -> Result<(), Stri
     Ok(())
 }
 
+fn validate_community_compose(manifest: &Manifest) -> Result<(), String> {
+    let raw = manifest.compose_template.as_str();
+    if raw.trim().is_empty() {
+        return Err(format!("{}: community compose template is empty", manifest.id));
+    }
+    crate::recipe::reject_unsafe_compose(raw).map_err(|e| format!("{}: {e}", manifest.id))?;
+    let mut images = 0usize;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('#') {
+            continue;
+        }
+        if trimmed.starts_with("image:") {
+            images += 1;
+        }
+        if trimmed.starts_with("build:") {
+            return Err(format!("{}: compose builds are not allowed", manifest.id));
+        }
+    }
+    if images == 0 {
+        return Err(format!("{}: compose file declares no image", manifest.id));
+    }
+    Ok(())
+}
+
 /// Stable fingerprint of one catalog entry: the manifest and its compose
 /// template. A job carries this so the agent can refuse to run a different
 /// copy of the app than the one the server showed the admin.
 pub fn manifest_fingerprint(manifest: &Manifest) -> String {
     let mut hasher = Sha256::new();
+    if manifest.community {
+        hasher.update(manifest.id.as_bytes());
+        hasher.update(b"\n");
+        hasher.update(manifest.compose_template.as_bytes());
+        return hex::encode(hasher.finalize());
+    }
     if let Ok(bytes) = fs::read(manifest.root.join("manifest.toml")) {
         hasher.update(bytes);
     }

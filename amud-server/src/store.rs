@@ -65,6 +65,7 @@ pub(crate) fn ensure_store_schema(conn: &Connection) {
         "ALTER TABLE store_jobs ADD COLUMN driver TEXT NOT NULL DEFAULT 'docker'",
         "ALTER TABLE store_jobs ADD COLUMN delete_volumes INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE store_jobs ADD COLUMN delete_card INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE store_installed ADD COLUMN pinned_images TEXT NOT NULL DEFAULT '[]'",
     ] {
         let _ = conn.execute(stmt, []);
     }
@@ -282,13 +283,14 @@ pub(crate) fn job_log_text(conn: &Connection, id: &str) -> String {
     .unwrap_or_default()
 }
 
-pub(crate) fn finish_job_for_node(
+pub(crate) fn finish_job_for_node_detail(
     state: &crate::models::AppState,
     node_id: &str,
     id: &str,
     success: bool,
     error: Option<&str>,
     driver_state: Option<&str>,
+    detail: Option<&str>,
 ) {
     let db = state.db.lock().unwrap();
     if !job_belongs_to(&db, id, node_id) {
@@ -301,7 +303,7 @@ pub(crate) fn finish_job_for_node(
         .get(node_id)
         .map(|node| node.address.clone())
         .unwrap_or_default();
-    finish_job_with_address(&db, id, success, error, driver_state, &address);
+    finish_job_with_address(&db, id, success, error, driver_state, &address, detail);
 }
 
 pub(crate) fn finish_job(
@@ -311,7 +313,7 @@ pub(crate) fn finish_job(
     error: Option<&str>,
     state: Option<&str>,
 ) {
-    finish_job_with_address(conn, id, success, error, state, "");
+    finish_job_with_address(conn, id, success, error, state, "", None);
 }
 
 fn finish_job_with_address(
@@ -321,6 +323,7 @@ fn finish_job_with_address(
     error: Option<&str>,
     state: Option<&str>,
     node_address: &str,
+    detail: Option<&str>,
 ) {
     // The agent already streamed the error as a log line. Appending it again
     // duplicated the last line of every failed job.
@@ -358,19 +361,31 @@ fn finish_job_with_address(
             let Ok(catalog) = catalog_or_load(conn) else {
                 return;
             };
-            let Some(manifest) = catalog.get(&app_id) else {
+            let Ok(manifest) = crate::store_recipes::resolve_manifest(&catalog, &app_id) else {
                 return;
             };
-            let inputs = decrypt_store_inputs(manifest, &inputs_json);
+            let inputs = decrypt_store_inputs(&manifest, &inputs_json);
             let status = state.unwrap_or("running");
             if let Err(err) =
-                upsert_installed(conn, &node_id, manifest, &driver, &inputs, status, false)
+                upsert_installed(conn, &node_id, &manifest, &driver, &inputs, status, false)
             {
                 eprintln!("AMUD Store: could not record {app_id} on {node_id}: {err}");
                 return;
             }
+            if let Some(pins) = detail.filter(|text| text.trim().starts_with('[')) {
+                let _ = conn.execute(
+                    "UPDATE store_installed SET pinned_images = ? WHERE node_id = ? AND app_id = ?",
+                    params![pins, node_id, app_id],
+                );
+            }
             if register_card == 1 {
-                let _ = register_installed_app(conn, &node_id, &app_id, node_address);
+                let address = detail
+                    .and_then(|text| {
+                        text.split_whitespace()
+                            .find(|part| part.chars().filter(|c| *c == '.').count() == 3)
+                    })
+                    .unwrap_or(node_address);
+                let _ = register_installed_app(conn, &node_id, &app_id, address);
             }
         }
         "remove" => {
@@ -380,7 +395,7 @@ fn finish_job_with_address(
             );
             if delete_card == 1 {
                 if let Ok(catalog) = catalog_or_load(conn) {
-                    if let Some(manifest) = catalog.get(&app_id) {
+                    if let Ok(manifest) = crate::store_recipes::resolve_manifest(&catalog, &app_id) {
                         let _ = conn.execute(
                             "DELETE FROM apps WHERE lower(name) = lower(?) AND node_tag = ?",
                             params![manifest.name, node_id],
@@ -548,9 +563,7 @@ pub(crate) fn register_installed_app(
     node_address: &str,
 ) -> Result<i64, String> {
     let catalog = catalog_or_load(conn)?;
-    let manifest = catalog
-        .get(app_id)
-        .ok_or_else(|| format!("unknown app {app_id}"))?;
+    let manifest = crate::store_recipes::resolve_manifest(&catalog, app_id)?;
     let inputs_json: String = conn
         .query_row(
             "SELECT inputs_json FROM store_installed WHERE node_id = ? AND app_id = ?",
@@ -558,8 +571,8 @@ pub(crate) fn register_installed_app(
             |r| r.get(0),
         )
         .unwrap_or_else(|_| "{}".into());
-    let inputs = decrypt_store_inputs(manifest, &inputs_json);
-    adopt_app(conn, node_id, manifest, &inputs, None, None, node_address)
+    let inputs = decrypt_store_inputs(&manifest, &inputs_json);
+    adopt_app(conn, node_id, &manifest, &inputs, None, None, node_address)
 }
 
 /// Card URLs in the catalog point at loopback, which is only correct when the
@@ -601,8 +614,13 @@ pub(crate) fn compose_volume_names(manifest: &Manifest) -> Vec<String> {
     else {
         return Vec::new();
     };
-    let Ok(raw) = std::fs::read_to_string(manifest.root.join(name)) else {
-        return Vec::new();
+    let raw = if !manifest.compose_template.is_empty() {
+        manifest.compose_template.clone()
+    } else {
+        match std::fs::read_to_string(manifest.root.join(name)) {
+            Ok(raw) => raw,
+            Err(_) => return Vec::new(),
+        }
     };
     let mut names = Vec::new();
     let mut in_volumes = false;
@@ -845,6 +863,7 @@ mod tests {
         let payload = crate::store_directory::merged_catalog_json(
             &catalog,
             &crate::store_directory::DirectoryStatus::default(),
+            &crate::store_recipes::RecipeStatus::default(),
             json!([]),
         );
         let apps = payload["apps"].as_array().unwrap();

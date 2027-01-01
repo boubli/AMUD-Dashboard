@@ -1,6 +1,8 @@
 # AMUD Store catalog schema (v1)
 
-Each app lives in `store-catalog/<id>/` with a `manifest.toml` and any local templates referenced by that manifest.
+Each pinned app lives in `store-catalog/<id>/` with a `manifest.toml` and any local templates referenced by that manifest.
+
+Community recipes from the CasaOS AppStore are not stored in this catalog. The server converts a reviewed Compose file into an in-memory manifest, the admin confirms images, ports, volumes, secrets, and the rendered Compose, and the agent pins image tags to digests at install time. Local pinned packages still use the rules below and win when the same app exists here.
 
 ## `manifest.toml`
 

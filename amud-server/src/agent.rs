@@ -1047,13 +1047,14 @@ pub(crate) fn process_agent_line(
             &msg.store_job_log.line,
         );
     } else if let Ok(msg) = serde_json::from_str::<amud_protocol::StoreJobResultMessage>(line) {
-        crate::store::finish_job_for_node(
+        crate::store::finish_job_for_node_detail(
             state,
             node_tag,
             &msg.store_job_result.id,
             msg.store_job_result.success,
             msg.store_job_result.error.as_deref(),
             msg.store_job_result.state.as_deref(),
+            msg.store_job_result.detail.as_deref(),
         );
     } else if let Ok(metrics) = serde_json::from_str::<AgentTelemetry>(line) {
         handle_new_telemetry(state, node_tag, metrics);

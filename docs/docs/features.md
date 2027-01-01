@@ -31,7 +31,7 @@ Complete inventory of what AMUD Dashboard ships today (1.9.9+). Everything below
 | **Web search + custom engines** | Built-in engines plus user-defined HTTPS `{query}` / `%s` templates; default engine selectable |
 | **Live settings preview** | Accent, glass blur/opacity, wallpaper overlay strength, grid columns, wallpaper |
 | **Dedicated `/feeds` page** | RSS-only view for guest-friendly news cards |
-| **AMUD Store** | Admin catalog to dry-run, install, adopt, and remove pinned Docker apps — see [AMUD Store](./store) |
+| **AMUD Store** | Admin catalog to browse open-source apps, review community recipes, and install on Docker or Proxmox — see [AMUD Store](./store) |
 | **Featured hero headline** | Top story banner on `/feeds` |
 | **Feed categories** | World News, Tech, etc. with icons and tab colors |
 | **RSS reorder** | Drag feeds in Settings; order drives `/feeds` layout |
@@ -184,7 +184,7 @@ Posters are proxied through the AMUD server so the media server URL and API key 
 | **Argon2id passwords** | Legacy SHA-256 hashes rehashed on login |
 | **Bootstrap admin** | Random one-time password printed on first boot |
 | **Sessions** | 24h HttpOnly cookies, CSRF tokens, login rate limiting |
-| **TOTP 2FA** | Self-hosted authenticator codes and recovery codes. Required for local Admin accounts; optional for local Guest accounts. LDAP/OIDC keep IdP MFA. |
+| **TOTP 2FA** | Self-hosted authenticator codes and recovery codes. Optional for local Admin and Guest accounts. Login asks for a code only after that account turns 2FA on. LDAP/OIDC keep IdP MFA. |
 | **Password reset** | `/reset-password` with username + TOTP or unused recovery code. CLI remains the last resort. |
 | **OIDC SSO** | OpenID Connect login with configurable issuer, client, redirect |
 | **LDAP** | Optional bind authentication for homelab directories |

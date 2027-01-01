@@ -148,6 +148,10 @@ body.store-page {
     border-color: var(--accent-color);
 }
 
+.store-form input.is-missing {
+    border-color: #f87171;
+}
+
 .store-categories {
     display: grid;
     gap: 0.35rem;
@@ -305,8 +309,21 @@ body.store-page {
 }
 
 .store-checks {
+    display: grid;
+    gap: 0.4rem;
     color: var(--text-secondary);
     font-size: 0.88rem;
+}
+
+#store-review h3 {
+    margin: 0.8rem 0 0.4rem;
+    font-size: 0.95rem;
+}
+
+#store-review div {
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+    margin-bottom: 0.35rem;
 }
 
 .store-actions {

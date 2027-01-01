@@ -40,7 +40,7 @@ pub trait InstallDriver {
 pub fn driver_for(name: &str) -> Result<Box<dyn InstallDriver>, String> {
     match name {
         "docker" => Ok(Box::new(DockerDriver::from_env())),
-        "proxmox_lxc" => Ok(Box::new(ProxmoxLxcDriver)),
+        "proxmox_lxc" => Ok(Box::new(ProxmoxLxcDriver::default())),
         "local_binary" => Ok(Box::new(LocalBinaryDriver)),
         other => Err(format!("unknown driver {other}")),
     }

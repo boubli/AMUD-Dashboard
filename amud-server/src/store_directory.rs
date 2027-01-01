@@ -486,13 +486,19 @@ fn manifest_for<'a>(catalog: &'a Catalog, app: &DirectoryApp) -> Option<&'a Mani
     })
 }
 
-fn list_item(app: &DirectoryApp, manifest: Option<&Manifest>) -> Value {
+fn list_item(
+    app: &DirectoryApp,
+    manifest: Option<&Manifest>,
+    recipe: Option<&amud_store_core::CommunityRecipe>,
+) -> Value {
     let id = manifest
         .map(|item| item.id.as_str())
+        .or_else(|| recipe.map(|item| item.id.as_str()))
         .unwrap_or(app.id.as_str());
     let icon = manifest
         .map(|item| item.icon.clone())
         .filter(|icon| !icon.is_empty())
+        .or_else(|| recipe.map(|item| item.icon.clone()).filter(|icon| !icon.is_empty()))
         .unwrap_or_else(|| app.icon.clone());
     json!({
         "id": id,
@@ -506,8 +512,15 @@ fn list_item(app: &DirectoryApp, manifest: Option<&Manifest>) -> Value {
         } else {
             app.description.clone()
         },
-        "targets": manifest.map(|item| item.targets.clone()).unwrap_or_default(),
-        "installable": manifest.is_some(),
+        "targets": manifest.map(|item| item.targets.clone()).unwrap_or_else(|| {
+            if recipe.is_some() {
+                vec!["docker".into(), "proxmox_lxc".into()]
+            } else {
+                Vec::new()
+            }
+        }),
+        "installable": manifest.is_some() || recipe.is_some(),
+        "community": recipe.is_some() && manifest.map(|item| item.community).unwrap_or(true),
         "docker": app.docker,
         "licenses": app.licenses,
         "platforms": app.platforms,
@@ -527,6 +540,7 @@ fn local_only_item(manifest: &Manifest) -> Value {
         "description": manifest.description,
         "targets": manifest.targets,
         "installable": true,
+        "community": manifest.community,
         "docker": manifest.targets.iter().any(|target| target == "docker"),
         "licenses": [],
         "platforms": manifest.targets,
@@ -535,19 +549,55 @@ fn local_only_item(manifest: &Manifest) -> Value {
     })
 }
 
-pub fn merged_catalog_json(catalog: &Catalog, status: &DirectoryStatus, nodes: Value) -> Value {
+fn recipe_for_directory_app<'a>(
+    catalog: &Catalog,
+    recipes: &'a crate::store_recipes::RecipeStatus,
+    app: &DirectoryApp,
+) -> Option<&'a amud_store_core::CommunityRecipe> {
+    if manifest_for(catalog, app).is_some() {
+        return None;
+    }
+    let keys = [fold_id(&app.id), fold_id(&app.name)];
+    recipes.catalog.recipes.iter().find(|recipe| {
+        let folded_id = fold_id(&recipe.id);
+        let folded_name = fold_id(&recipe.name);
+        keys.iter()
+            .any(|key| key == &folded_id || key == &folded_name)
+    })
+}
+
+pub fn merged_catalog_json(
+    catalog: &Catalog,
+    status: &DirectoryStatus,
+    recipes: &crate::store_recipes::RecipeStatus,
+    nodes: Value,
+) -> Value {
     let mut apps = Vec::new();
     let mut matched = BTreeSet::new();
+    let mut matched_recipes = BTreeSet::new();
     for app in &status.directory.apps {
         let manifest = manifest_for(catalog, app);
         if let Some(manifest) = manifest {
             matched.insert(manifest.id.clone());
         }
-        apps.push(list_item(app, manifest));
+        let recipe = recipe_for_directory_app(catalog, recipes, app);
+        if let Some(recipe) = recipe {
+            matched_recipes.insert(recipe.id.clone());
+        }
+        apps.push(list_item(app, manifest, recipe));
     }
     for manifest in &catalog.apps {
         if !matched.contains(&manifest.id) {
             apps.push(local_only_item(manifest));
+        }
+    }
+    for recipe in &recipes.catalog.recipes {
+        if matched_recipes.contains(&recipe.id) || crate::store_recipes::local_manifest_wins(catalog, recipe)
+        {
+            continue;
+        }
+        if let Ok(manifest) = crate::store_recipes::manifest_for_recipe(recipe) {
+            apps.push(local_only_item(&manifest));
         }
     }
     apps.sort_by(|a, b| {
@@ -582,15 +632,58 @@ pub fn merged_catalog_json(catalog: &Catalog, status: &DirectoryStatus, nodes: V
             "source": "awesome-selfhosted",
             "stale": status.stale,
             "error": status.error,
-        }
+        },
+        "recipes": crate::store_recipes::recipes_status_json(recipes),
     })
 }
 
-pub fn directory_item_json(catalog: &Catalog, status: &DirectoryStatus, id: &str) -> Option<Value> {
+fn community_item_json(
+    recipe: &amud_store_core::CommunityRecipe,
+    app: Option<&DirectoryApp>,
+) -> Option<Value> {
+    let manifest = crate::store_recipes::manifest_for_recipe(recipe).ok()?;
+    let mut value = crate::store::manifest_json(&manifest);
+    if let Some(object) = value.as_object_mut() {
+        object.insert("installable".into(), json!(true));
+        if let Some(review) = crate::store_recipes::review_json(recipe, &manifest).as_object() {
+            for (key, item) in review {
+                object.insert(key.clone(), item.clone());
+            }
+        }
+        if let Some(app) = app {
+            object.insert("licenses".into(), json!(app.licenses));
+            object.insert("platforms".into(), json!(app.platforms));
+            object.insert("website".into(), json!(app.website));
+            object.insert("source".into(), json!(app.source));
+            object.insert("docker".into(), json!(app.docker));
+            object.insert("directory_id".into(), json!(app.id));
+            if !app.description.is_empty() {
+                object.insert("description".into(), json!(app.description));
+            }
+            if object
+                .get("icon")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .is_empty()
+            {
+                object.insert("icon".into(), json!(app.icon));
+            }
+        }
+    }
+    Some(value)
+}
+
+pub fn directory_item_json(
+    catalog: &Catalog,
+    status: &DirectoryStatus,
+    recipes: &crate::store_recipes::RecipeStatus,
+    id: &str,
+) -> Option<Value> {
     if let Some(manifest) = catalog.get(id) {
         let mut value = crate::store::manifest_json(manifest);
         if let Some(object) = value.as_object_mut() {
             object.insert("installable".into(), json!(true));
+            object.insert("community".into(), json!(false));
             if let Some(app) = status.directory.apps.iter().find(|app| {
                 manifest_for(catalog, app).map(|item| item.id.as_str())
                     == Some(manifest.id.as_str())
@@ -612,9 +705,20 @@ pub fn directory_item_json(catalog: &Catalog, status: &DirectoryStatus, id: &str
         }
         return Some(value);
     }
+    if let Some(recipe) = crate::store_recipes::recipe_by_id(recipes, id) {
+        if !crate::store_recipes::local_manifest_wins(catalog, &recipe) {
+            let app = status.directory.apps.iter().find(|app| {
+                fold_id(&app.id) == fold_id(&recipe.id) || fold_id(&app.name) == fold_id(&recipe.name)
+            });
+            return community_item_json(&recipe, app);
+        }
+    }
     let app = status.directory.apps.iter().find(|app| app.id == id)?;
     if let Some(manifest) = manifest_for(catalog, app) {
-        return directory_item_json(catalog, status, &manifest.id);
+        return directory_item_json(catalog, status, recipes, &manifest.id);
+    }
+    if let Some(recipe) = recipe_for_directory_app(catalog, recipes, app) {
+        return community_item_json(recipe, Some(app));
     }
     Some(json!({
         "id": app.id,
@@ -626,6 +730,7 @@ pub fn directory_item_json(catalog: &Catalog, status: &DirectoryStatus, id: &str
         "targets": [],
         "inputs": [],
         "installable": false,
+        "community": false,
         "docker": app.docker,
         "licenses": app.licenses,
         "platforms": app.platforms,

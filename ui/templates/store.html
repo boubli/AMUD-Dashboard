@@ -27,7 +27,7 @@
             <div class="store-hero-copy">
                 <p class="store-kicker">{{t:Free and open source}}</p>
                 <h1>{{app_name}} {{t:Store}}</h1>
-                <p class="store-lead">{{t:Browse self-hosted apps with public source code. Install only when a pinned package is available.}}</p>
+                <p class="store-lead">{{t:Browse self-hosted apps with public source code. Review a community recipe or pinned package before install.}}</p>
                 <div class="store-stats">
                     <span class="store-stat"><strong id="store-count">0</strong> {{t:apps}}</span>
                     <span class="store-stat"><strong id="store-ready-count">0</strong> {{t:ready to install}}</span>
@@ -83,6 +83,15 @@
                 <div class="store-links" id="store-detail-links"></div>
 
                 <div id="store-install-panel">
+                    <p class="store-muted" id="store-installer-label"></p>
+                    <div id="store-review" hidden>
+                        <h3>{{t:Review recipe}}</h3>
+                        <div id="store-review-images"></div>
+                        <div id="store-review-ports"></div>
+                        <div id="store-review-volumes"></div>
+                        <div id="store-review-env"></div>
+                        <pre id="store-review-compose" class="store-log"></pre>
+                    </div>
                     <form id="store-form" class="store-form"></form>
                     <div class="store-form">
                         <label>{{t:Adopt URL}} <input id="store-adopt-url" type="text" placeholder="http://127.0.0.1:8081"></label>
@@ -92,6 +101,8 @@
                         <label><input type="checkbox" id="store-advanced"> {{t:Advanced}}</label>
                         <label><input type="checkbox" id="store-dry-run" checked> {{t:Dry-run first}}</label>
                         <label><input type="checkbox" id="store-register" checked> {{t:Register dashboard card after install}}</label>
+                        <label id="store-review-confirm-wrap" hidden><input type="checkbox" id="store-review-confirm"> {{t:I reviewed the images, ports, volumes, secrets, and Compose file}}</label>
+                        <label id="store-accept-binds-wrap" hidden><input type="checkbox" id="store-accept-binds"> {{t:I accept the bind mounts and host paths}}</label>
                     </p>
                     <div class="store-actions">
                         <button type="button" class="glass-panel topbar-action" id="store-preview">{{t:Preview}}</button>
@@ -102,7 +113,7 @@
                 </div>
 
                 <form id="store-link-panel" class="store-form" hidden>
-                    <p class="store-lead">{{t:This app has no pinned install package yet. Add the address of your own instance as a dashboard link.}}</p>
+                    <p class="store-lead">{{t:This app has no install recipe yet. Add the address of your own instance as a dashboard link.}}</p>
                     <label>{{t:Name}} <input id="store-link-name" type="text" required></label>
                     <label>{{t:URL}} <input id="store-link-url" type="url" required placeholder="http://192.168.1.50:8080"></label>
                     <button type="submit" class="glass-panel topbar-action topbar-action--cta">{{t:Add a link}}</button>
@@ -136,10 +147,21 @@
         data-offline="{{t:Showing the last saved catalog}}"
         data-empty-installed="{{t:No Store apps on the lockfile yet.}}"
         data-proceed="{{t:Proceed with install on}}"
-        data-node-blocked="{{t:This node cannot run Store jobs. Its agent needs Docker, the Docker Compose plugin and the Store catalog.}}"
+        data-node-blocked="{{t:This node cannot run Store jobs. Its agent needs Docker Compose, or Proxmox LXC when Docker is not available.}}"
         data-link-added="{{t:Dashboard link added.}}"
         data-all="{{t:All}}"
-        data-directory="{{t:Open-source directory}}">
+        data-directory="{{t:Open-source directory}}"
+        data-app-password-hint="{{t:App password, not your AMUD login}}"
+        data-app-password-help="{{t:This password belongs to the app. Signing in to AMUD as admin does not set it.}}"
+        data-required="{{t:is required}}"
+        data-docker-installer="{{t:Docker installer}}"
+        data-proxmox-installer="{{t:Proxmox LXC installer}}"
+        data-images="{{t:Images}}"
+        data-ports="{{t:Ports}}"
+        data-volumes="{{t:Volumes}}"
+        data-secrets="{{t:Environment and secrets}}"
+        data-review-needed="{{t:Review and confirm the recipe before install.}}"
+        data-binds-needed="{{t:Confirm the bind mounts and host paths before install.}}">
     </div>
 
     <script src="/static/store.js?v={{app_version}}" nonce="{{csp_nonce}}"></script>
