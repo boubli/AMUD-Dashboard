@@ -26,7 +26,7 @@ Local AMUD accounts can use **TOTP** (authenticator app, 6 digits, 30-second ste
 
 | Account | Policy |
 |---------|--------|
-| **Admin** | Must enroll TOTP after the password is accepted. A dashboard session is issued only after enrollment or a successful 2FA challenge. Admin cannot turn 2FA off. |
+| **Admin** | 2FA is optional. An admin turns it on or off in **Settings → Account security**. Login asks for a code only after that account has enabled it. |
 | **Guest** | 2FA is optional. Enable, disable, or regenerate recovery codes at `/account/security`. |
 | **LDAP / OIDC** | Unchanged. MFA stays with the identity provider. AMUD does not apply local TOTP to those logins. |
 

@@ -277,11 +277,9 @@ pub(crate) enum SecondFactor {
     Invalid,
 }
 
-pub(crate) fn login_gate(role: &str, totp_enabled: bool) -> LoginGate {
+pub(crate) fn login_gate(totp_enabled: bool) -> LoginGate {
     if totp_enabled {
         LoginGate::Challenge
-    } else if role == "Admin" {
-        LoginGate::Enroll
     } else {
         LoginGate::Session
     }
@@ -291,7 +289,6 @@ pub(crate) fn login_gate(role: &str, totp_enabled: bool) -> LoginGate {
 pub(crate) enum LoginGate {
     Session,
     Challenge,
-    Enroll,
 }
 
 pub(crate) fn new_pending(
@@ -406,15 +403,9 @@ mod tests {
     }
 
     #[test]
-    fn admin_login_requires_enroll_until_totp_enabled() {
-        assert_eq!(login_gate("Admin", false), LoginGate::Enroll);
-        assert_eq!(login_gate("Admin", true), LoginGate::Challenge);
-    }
-
-    #[test]
-    fn guest_login_without_totp_issues_session() {
-        assert_eq!(login_gate("Guest", false), LoginGate::Session);
-        assert_eq!(login_gate("Guest", true), LoginGate::Challenge);
+    fn login_asks_for_totp_only_after_the_account_enables_it() {
+        assert_eq!(login_gate(false), LoginGate::Session);
+        assert_eq!(login_gate(true), LoginGate::Challenge);
     }
 
     #[test]

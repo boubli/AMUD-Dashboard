@@ -733,12 +733,6 @@ pub async fn totp_disable_handler(
         Ok(s) => s,
         Err(resp) => return *resp,
     };
-    if session.role == "Admin" {
-        return api_json(
-            StatusCode::FORBIDDEN,
-            serde_json::json!({"error": "Admin accounts cannot disable two-factor authentication"}),
-        );
-    }
     let password = form.get("password").cloned().unwrap_or_default();
     let code = form.get("code").cloned().unwrap_or_default();
     let username = session.username.clone();
@@ -860,7 +854,7 @@ pub(crate) fn gate_local_login(
     must_change_password: bool,
     totp_enabled: bool,
 ) -> Response {
-    match login_gate(role, totp_enabled) {
+    match login_gate(totp_enabled) {
         LoginGate::Session => issue_full_session(state, username, role, must_change_password),
         LoginGate::Challenge => begin_pending_auth(
             state,
@@ -868,13 +862,6 @@ pub(crate) fn gate_local_login(
             role.to_string(),
             must_change_password,
             false,
-        ),
-        LoginGate::Enroll => begin_pending_auth(
-            state,
-            username.to_string(),
-            role.to_string(),
-            must_change_password,
-            true,
         ),
     }
 }

@@ -64,16 +64,12 @@
             const setup = document.getElementById('totp-setup');
             const actions = document.getElementById('totp-actions');
             if (data.enabled) {
-                status.textContent = data.role === 'Admin'
-                    ? '{{t:Two-factor authentication is required for Admin accounts.}}'
-                    : '{{t:Two-factor authentication is enabled.}}';
+                status.textContent = '{{t:Two-factor authentication is enabled.}}';
                 actions.style.display = 'flex';
-                document.getElementById('totp-disable-btn').style.display = data.role === 'Admin' ? 'none' : 'block';
-                document.getElementById('totp-rotate-btn').style.display = data.role === 'Admin' ? 'block' : 'none';
+                document.getElementById('totp-disable-btn').style.display = 'block';
+                document.getElementById('totp-rotate-btn').style.display = 'block';
             } else {
-                status.textContent = data.role === 'Admin'
-                    ? '{{t:Admin accounts must enable two-factor authentication.}}'
-                    : '{{t:Two-factor authentication is optional for Guest accounts.}}';
+                status.textContent = '{{t:Two-factor authentication is optional. Turn it on here if you want it.}}';
                 const start = await fetch('/api/2fa/setup/start', { method: 'POST', headers: headers(), body: 'csrf_token=' + encodeURIComponent(csrf) });
                 const started = await start.json();
                 if (started.qr_svg) {
